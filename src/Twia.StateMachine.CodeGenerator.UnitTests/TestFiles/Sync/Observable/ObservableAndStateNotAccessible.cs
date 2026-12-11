@@ -21,4 +21,6 @@ internal partial class UnitTestStateMachine
 
     [State]
     partial void On();
+
+    ev
 }
