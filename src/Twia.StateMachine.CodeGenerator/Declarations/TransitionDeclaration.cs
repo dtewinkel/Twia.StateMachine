@@ -1,6 +1,10 @@
-﻿namespace Twia.StateMachine.CodeGenerator.Declarations;
+﻿using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 
-public abstract class TransitionDeclaration : IEquatable<TransitionDeclaration>
+namespace Twia.StateMachine.CodeGenerator.Declarations;
+
+[Equatable]
+public abstract partial record TransitionDeclaration
 {
     public TransitionType TransitionType { get; protected set; }
 
@@ -11,37 +15,48 @@ public abstract class TransitionDeclaration : IEquatable<TransitionDeclaration>
     public string TargetState { get; protected set; } = null!;
 
     public string? Condition { get; protected set; }
-    
+
     public string? Action { get; protected set; }
 
-    public bool Equals(TransitionDeclaration? other)
-    {
-        return other is not null
-               && Name == other.Name
-               && Trigger == other.Trigger
-               && TargetState == other.TargetState
-               && Condition == other.Condition
-               && Action == other.Action
-               && TransitionType == other.TransitionType;
-    }
+    public SnippetSourceLocation? ConditionSource { get; private set; }
 
-    public override bool Equals(object? other)
-    {
-        return other is TransitionDeclaration otherTransitionDeclaration
-               && Equals(otherTransitionDeclaration);
-    }
+    public SnippetSourceLocation? ActionSource { get; private set; }
 
-    public override int GetHashCode()
+    public void SetSourceLocations(AttributeData attributeData)
     {
-        unchecked
+        if (attributeData.ApplicationSyntaxReference?.GetSyntax() is not AttributeSyntax attribute)
         {
-            var hash = 29;
-            hash = hash * 31 + Name.GetHashCode();
-            hash = hash * 31 + Trigger.GetHashCode();
-            hash = hash * 31 + TargetState.GetHashCode();
-            hash = hash * 31 + (Condition?.GetHashCode() ?? 0);
-            hash = hash * 31 + (Action?.GetHashCode() ?? 0);
-            return hash * 31 + TransitionType.GetHashCode();
+            return;
+        }
+
+        var position = 0;
+        foreach (var argument in attribute.ArgumentList?.Arguments ?? default)
+        {
+            var name = argument.NameEquals?.Name.Identifier.ValueText
+                       ?? argument.NameColon?.Name.Identifier.ValueText;
+            if (name is null && attributeData.AttributeConstructor is { } constructor
+                             && position < constructor.Parameters.Length)
+            {
+                name = constructor.Parameters[position].Name;
+            }
+
+            if (argument.NameEquals is null)
+            {
+                position++;
+            }
+
+            var span = argument.Expression.GetLocation().GetMappedLineSpan();
+            var source = new SnippetSourceLocation(span.Path, span.StartLinePosition.Line + 1);
+            if (name is "Condition")
+            {
+                ConditionSource = source;
+            }
+            else if (name is "Action" or "action")
+            {
+                ActionSource = source;
+            }
         }
     }
 }
+
+public sealed record SnippetSourceLocation(string Path, int Line);

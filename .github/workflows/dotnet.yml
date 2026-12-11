@@ -18,32 +18,32 @@ jobs:
         shell: pwsh
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
-      - name: Install GitVersion
-        uses: gittools/actions/gitversion/setup@v4
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v6
         with:
-          versionSpec: '6.6.x'
-          
+          dotnet-version: 11.0.x
+
+      - name: Install GitVersion
+        uses: gittools/actions/gitversion/setup@v5
+        with:
+          versionSpec: '7.0.x'
+
       - name: Calculate version (GitVersion)
         id: gitversion
-        uses: gittools/actions/gitversion/execute@v4
+        uses: gittools/actions/gitversion/execute@v5
 
       - name: Create Tag
         if: github.ref == 'refs/heads/main'
         run: |
-          $label = "v${{steps.gitversion.outputs.MajorMinorPatch}}${{ steps.gitversion.outputs.PreReleaseLabelWithDash }}"
+          $label = "v${{ steps.gitversion.outputs.MajorMinorPatch }}${{ steps.gitversion.outputs.PreReleaseLabelNameWithDash }}"
           git config user.name github-actions
           git config user.email github-actions@github.com
           git tag -a -f $label -m "Tag version ${label}"
           git push origin $label --force
-
-      - name: Setup .NET
-        uses: actions/setup-dotnet@v5
-        with:
-          dotnet-version: 10.0.x
 
       - name: Restore
         run: dotnet restore ${{ env.Solution }}
@@ -65,7 +65,7 @@ jobs:
         run: dotnet test --solution ${{ env.Solution }} --configuration ${{ env.Configuration }} --no-build
 
       - name: Upload NuGet packages
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: nuget-packages
           path: src/Twia.StateMachine/bin/${{ env.Configuration }}/*.nupkg

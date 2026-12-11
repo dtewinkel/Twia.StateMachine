@@ -1,4 +1,12 @@
-﻿using Microsoft.CodeAnalysis.Testing;
+using ktsu.Frontmatter;
+using Microsoft.CodeAnalysis.Testing;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Threading.Tasks;
 using Twia.StateMachine.CodeGenerator.UnitTests.Verifiers;
 
 namespace Twia.StateMachine.CodeGenerator.UnitTests;
@@ -6,415 +14,185 @@ namespace Twia.StateMachine.CodeGenerator.UnitTests;
 [TestClass]
 public sealed class StateMachineIncrementalCodeGeneratorTests
 {
-    private readonly IncrementalGeneratorVerifier<StateMachineIncrementalCodeGenerator> _verifier = new(
-        "Twia.StateMachine.CodeGenerator.UnitTests.", 
-        "_StateMachine.g.cs",
-        // Suppress all diagnostics from the compiler itself. We only want to test the generator diagnostics.
-        // Risk: This might hide useful information if the input sources are invalid.
-        CompilerDiagnostics.None);
+    private readonly TestContext _testContext;
+    private readonly IncrementalGeneratorVerifier<StateMachineIncrementalCodeGenerator> _verifier = new(typeof(StateMachineIncrementalCodeGeneratorTests));
 
-    public StateMachineIncrementalCodeGeneratorTests()
+    public StateMachineIncrementalCodeGeneratorTests(TestContext testContext)
     {
+        _testContext = testContext;
         _verifier.AddAdditionalFileReferences("Twia.StateMachine.dll");
-        _verifier.DisabledDiagnostics.Add("CS0759");
     }
 
-    [TestMethod]
-    public async Task Generator_WithNoAttribute_GeneratesNoCode()
+    private static readonly string _unitTestFilesDir = Path.Combine("TestFiles");
+
+    public static IEnumerable<object[]> InitialStateTestCases()
     {
-        const string code = """
-            namespace Twia.StateMachine.CodeGenerator.UnitTests;
-            
-            public partial class UnitTestEmptyStateMachine
+        var dir = Path.Combine(AppContext.BaseDirectory, _unitTestFilesDir);
+        if (!Directory.Exists(dir))
+        {
+            yield break;
+        }
+
+        foreach (var file in Directory.EnumerateFiles(dir, "*.cs", SearchOption.AllDirectories)
+            .Where(f => !f.EndsWith(".e.cs", StringComparison.OrdinalIgnoreCase) 
+                           && !f.EndsWith(".g.cs", StringComparison.OrdinalIgnoreCase))
+            .OrderBy(f => f))
+        {
+            var relative = Path.GetRelativePath(dir, file);
+            yield return [relative];
+        }
+    }
+
+    public static string InitialStateDisplayName(MethodInfo _, object[] data)
+    {
+        var relativeFileName = (string)data[0];
+        var path = Path.Combine(AppContext.BaseDirectory, _unitTestFilesDir, relativeFileName);
+        var subDir = Path.GetDirectoryName(relativeFileName)?.Replace($"{Path.DirectorySeparatorChar}", " - ") ?? string.Empty;
+        var name = Path.GetFileNameWithoutExtension(relativeFileName);
+        if (File.Exists(path))
+        {
+            var testFileInfo = ParseTestSource(relativeFileName, false);
+            if (testFileInfo is not null)
             {
+                name = testFileInfo.Name;
             }
-            """;
-
-        await _verifier.VerifyGeneratorAsyncWithEmptyResult([code]);
+        }
+        return string.IsNullOrEmpty(subDir) ? name : $"{subDir}: {name}";
     }
 
     [TestMethod]
-    public async Task Generator_OnRecordType_GeneratesNoCode()
+    [DynamicData(nameof(InitialStateTestCases), DynamicDataDisplayName = nameof(InitialStateDisplayName))]
+    public async Task Generator_FromSourceFile_GeneratesCorrectResult(string relativeFileName)
     {
-        const string code = """
-                            using Twia.StateMachine;
+        var testInfo = ParseTestSource(relativeFileName, true)!;
 
-                            namespace Twia.StateMachine.CodeGenerator.UnitTests;
-
-                            [StateMachine]
-                            public partial record UnitTestEmptyStateMachine
-                            {
-                            }
-                            """;
-
-        await _verifier.VerifyGeneratorAsyncWithEmptyResult([code]);
+        _verifier.OutputFile = testInfo.OutputFile;
+        await _verifier.VerifyGeneratorAsync([testInfo.Code], [.. testInfo.Diagnostics], [.. testInfo.GeneratedSources], _testContext.CancellationToken);
     }
 
-    [TestMethod]
-    public async Task Generator_NotPartialClass_GeneratesNoCode()
-    {
-        const string code = """
-                            using Twia.StateMachine;
-                            
-                            namespace Twia.StateMachine.CodeGenerator.UnitTests;
-                            
-                            [StateMachine]
-                            public class UnitTestEmptyStateMachine
-                            {
-                            }
-                            """;
+    private sealed record TestFileInfo(string Name, string Code, string? OutputFile, List<DiagnosticResult> Diagnostics, List<(string, string)> GeneratedSources);
 
-        var diagnostics = DiagnosticResult
-            .CompilerError("SMG0001")
-            .WithLocation(6, 14)
-            .WithArguments("UnitTestEmptyStateMachine");
-        await _verifier.VerifyGeneratorAsyncWithOnlyDiagnostics([code], [diagnostics]);
+    private enum OutputType
+    {
+        None = 1,
+        Source
     }
 
-    [TestMethod]
-    public async Task Generator_NoInitialStates_GeneratesNoCode()
+    private static TestFileInfo? ParseTestSource(string relativeFileName, bool failOnError)
     {
-        const string code = """
-                            using Twia.StateMachine;
+        var path = Path.Combine(AppContext.BaseDirectory, _unitTestFilesDir, relativeFileName);
 
-                            namespace Twia.StateMachine.CodeGenerator.UnitTests;
+        var codeWithFrontMatter = File.ReadAllText(path);
+        var frontmatter = Frontmatter.ExtractFrontmatter(codeWithFrontMatter);
 
-                            [StateMachine]
-                            public partial class UnitTestEmptyStateMachine
-                            {
-                                [State]
-                                public partial void State1()
-                                {
-                                }
+        if (frontmatter is null)
+        {
+            if (failOnError)
+            {
+                Assert.Fail($"Test file '{relativeFileName}' is missing frontmatter.");
+            }
 
-                                [State]
-                                public partial void State2()
-                                {
-                                }
-                            }
-                            """;
+            return null;
+        }
 
-        var diagnostics = DiagnosticResult
-            .CompilerError("SMG0003")
-            .WithLocation(6, 22)
-            .WithArguments("UnitTestEmptyStateMachine");
-        await _verifier.VerifyGeneratorAsyncWithOnlyDiagnostics([code], [diagnostics]);
-    }
+        var code = Frontmatter.RemoveFrontmatter(codeWithFrontMatter);
 
-    [TestMethod]
-    public async Task Generator_MultipleInitialStates_GeneratesNoCode()
-    {
-        const string code = """
-                            using Twia.StateMachine;
+        if (frontmatter["Name"] is not string name)
+        {
+            if (failOnError)
+            {
+                Assert.Fail(
+                    $"Test file '{relativeFileName}' has no Name set. Expected 'Name: ' followed by a descriptive name.");
+            }
 
-                            namespace Twia.StateMachine.CodeGenerator.UnitTests;
+            return null;
+        }
 
-                            [StateMachine]
-                            public partial class UnitTestEmptyStateMachine
-                            {
-                                [State, InitialState]
-                                public partial void State1()
-                                {
-                                }
+        if (frontmatter["Output"] is not string outputText)
+        {
+            if (failOnError)
+            {
+                Assert.Fail(
+                    $"Test file '{relativeFileName}' has no Output set, or output is invalid. Expected 'Output: ' followed by 'Source' or 'None'.");
+            }
 
-                                [State, InitialState]
-                                public partial void State2()
-                                {
-                                }
-                            }
-                            """;
+            return null;
+        }
 
-        var diagnostics = DiagnosticResult
-            .CompilerError("SMG0002")
-            .WithLocation(14, 25)
-            .WithArguments("State2", "State1");
-        await _verifier.VerifyGeneratorAsyncWithOnlyDiagnostics([code], [diagnostics]);
-    }
+        if (!Enum.TryParse<OutputType>(outputText, ignoreCase: true, out var output))
+        {
+            if (failOnError)
+            {
+                Assert.Fail(
+                    $"Test file '{relativeFileName}' has invalid Output '{outputText}'. Expected 'Source' or 'None'.");
+            }
 
-    [TestMethod]
-    public async Task Generator_MethodIsStateAndTrigger_GeneratesNoCode()
-    {
-        const string code = """
-                            using Twia.StateMachine;
+            return null;
+        }
 
-                            namespace Twia.StateMachine.CodeGenerator.UnitTests;
+        var diagnostics = new List<DiagnosticResult>();
+        if (frontmatter.TryGetValue("Diagnostics", out var value))
+        {
+            var diagnosticsMatter = (IEnumerable<object?>)value;
 
-                            [StateMachine]
-                            public partial class UnitTestEmptyStateMachine
-                            {
-                                [Trigger, State]
-                                public partial void State1()
-                                {
-                                }
+            var index = 1;
+            foreach (var diagnostic in diagnosticsMatter)
+            {
+                if (diagnostic is not string diagnosticString)
+                {
+                    diagnostics.Add(DiagnosticResult
+                        .CompilerError("<invalid>")
+                        .WithLocation(index, 1)
+                        .WithArguments(diagnostic?.GetType().FullName ?? "<null>"));
+                    continue;
+                }
 
-                                [State, InitialState]
-                                public partial void State2()
-                                {
-                                }
-                            }
-                            """;
+                var parts = diagnosticString.Split(',').Select(p => p.Trim()).ToArray();
+                if (parts.Length < 3)
+                {
+                    diagnostics.Add(DiagnosticResult
+                        .CompilerError("<invalid>")
+                        .WithLocation(index, 2)
+                        .WithArguments(diagnosticString));
+                    continue;
+                }
 
-        var diagnostics = DiagnosticResult
-            .CompilerError("SMG0004")
-            .WithLocation(9, 25)
-            .WithArguments("State1");
-        await _verifier.VerifyGeneratorAsyncWithOnlyDiagnostics([code], [diagnostics]);
-    }
+                var diagnosticId = new string([.. parts[0].Where(c => !char.IsWhiteSpace(c))]);
+                var result = DiagnosticResult.CompilerError(diagnosticId);
+                if (int.TryParse(parts[1], out var line) && int.TryParse(parts[2], out var column))
+                {
+                    result = result.WithLocation(line, column);
+                }
 
-    [TestMethod]
-    public async Task Generator_MethodIsNotStateButHasTransitionAttributes_GeneratesNoCode()
-    {
-        const string code = """
-                            using Twia.StateMachine;
+                if (parts.Length > 3)
+                {
+                    result = result.WithArguments([.. parts[3..].Select(p => p.Trim('"'))]);
+                }
 
-                            namespace Twia.StateMachine.CodeGenerator.UnitTests;
+                diagnostics.Add(result);
+            }
+        }
 
-                            [StateMachine]
-                            public partial class UnitTestEmptyStateMachine
-                            {
-                                [OnEntry("DoNothing()")]
-                                public partial void State1();
+        List<(string, string)> generatedSources = [];
+        if (output == OutputType.Source)
+        {
+            var expectedPath = Path.ChangeExtension(path, ".e.cs");
+            if (!File.Exists(expectedPath))
+            {
+                if (failOnError)
+                {
+                    Assert.Fail($"Expected generated source file '{Path.GetFileName(expectedPath)}' is missing for test '{relativeFileName}'.");
+                }
+                return null;
+            }
 
-                                [OnExit("DoNothing()")]
-                                public partial void State2();
-                            
-                                [Transition("Trigger1", "State1")]
-                                public partial void State3();
-                                
-                                [TransitionAfter("PT00:00:01", "State1")]
-                                public partial void State4();
+            var expectedCode = File.ReadAllText(expectedPath);
+            generatedSources.Add(("*UnitTestStateMachine*", expectedCode));
+        }
 
-                                [InitialState]
-                                public partial void State5();
-                                
-                                [Trigger]
-                                public partial void Trigger1();
-                            }
-                            """;
-
-        var diagnostics1 = DiagnosticResult
-            .CompilerError("SMG0005")
-            .WithLocation(9, 25)
-            .WithArguments("State1");
-        var diagnostics2 = DiagnosticResult
-            .CompilerError("SMG0005")
-            .WithLocation(12, 25)
-            .WithArguments("State2");
-        var diagnostics3 = DiagnosticResult
-            .CompilerError("SMG0005")
-            .WithLocation(15, 25)
-            .WithArguments("State3");
-        var diagnostics4 = DiagnosticResult
-            .CompilerError("SMG0005")
-            .WithLocation(18, 25)
-            .WithArguments("State4");
-        await _verifier.VerifyGeneratorAsyncWithOnlyDiagnostics([code], [diagnostics1, diagnostics2, diagnostics3, diagnostics4]);
-    }
-
-    [TestMethod]
-    public async Task Generator_MethodIsTriggerButHasTransitionAttributes_GeneratesNoCode()
-    {
-        const string code = """
-                            using Twia.StateMachine;
-
-                            namespace Twia.StateMachine.CodeGenerator.UnitTests;
-
-                            [StateMachine]
-                            public partial class UnitTestEmptyStateMachine
-                            {
-                                [Trigger, OnEntry("DoNothing()")]
-                                public partial void State1();
-
-                                [Trigger, OnExit("DoNothing()")]
-                                public partial void State2();
-                            
-                                [Trigger, Transition("Trigger1", "State1")]
-                                public partial void State3();
-                                
-                                [Trigger, TransitionAfter("PT00:00:01", "State1")]
-                                public partial void State4();
-
-                                [InitialState]
-                                public partial void State5();
-                                
-                                [Trigger]
-                                public partial void Trigger1();
-                            }
-                            """;
-
-        var diagnostics1 = DiagnosticResult
-            .CompilerError("SMG0006")
-            .WithLocation(9, 25)
-            .WithArguments("State1");
-        var diagnostics2 = DiagnosticResult
-            .CompilerError("SMG0006")
-            .WithLocation(12, 25)
-            .WithArguments("State2");
-        var diagnostics3 = DiagnosticResult
-            .CompilerError("SMG0006")
-            .WithLocation(15, 25)
-            .WithArguments("State3");
-        var diagnostics4 = DiagnosticResult
-            .CompilerError("SMG0006")
-            .WithLocation(18, 25)
-            .WithArguments("State4");
-        await _verifier.VerifyGeneratorAsyncWithOnlyDiagnostics([code], [diagnostics1, diagnostics2, diagnostics3, diagnostics4]);
-    }
-
-    [TestMethod]
-    public async Task Generator_TriggerOrStateMethodNotPartial_GeneratesNoCode()
-    {
-        const string code = """
-                            using Twia.StateMachine;
-
-                            namespace Twia.StateMachine.CodeGenerator.UnitTests;
-
-                            [StateMachine]
-                            public partial class UnitTestEmptyStateMachine
-                            {
-                                [State, InitialState]
-                                public void State1();
-
-                                [Trigger]
-                                public void Trigger1();
-                            }
-                            """;
-
-        var diagnostics1 = DiagnosticResult
-            .CompilerError("SMG0007")
-            .WithLocation(9, 17)
-            .WithArguments("State1");
-        var diagnostics2 = DiagnosticResult
-            .CompilerError("SMG0007")
-            .WithLocation(12, 17)
-            .WithArguments("Trigger1");
-        await _verifier.VerifyGeneratorAsyncWithOnlyDiagnostics([code], [diagnostics1, diagnostics2]);
-    }
-    
-    [TestMethod]
-    public async Task Generator_TriggerOrStateMethodNotVoid_GeneratesNoCode()
-    {
-        const string code = """
-                            using Twia.StateMachine;
-
-                            namespace Twia.StateMachine.CodeGenerator.UnitTests;
-
-                            [StateMachine]
-                            public partial class UnitTestEmptyStateMachine
-                            {
-                                [State, InitialState]
-                                public partial bool State1();
-
-                                [Trigger]
-                                public partial Task Trigger1Async();
-                            }
-                            """;
-
-        var diagnostics1 = DiagnosticResult
-            .CompilerError("SMG0008")
-            .WithLocation(9, 25)
-            .WithArguments("State1");
-        var diagnostics2 = DiagnosticResult
-            .CompilerError("SMG0008")
-            .WithLocation(12, 25)
-            .WithArguments("Trigger1Async");
-        await _verifier.VerifyGeneratorAsyncWithOnlyDiagnostics([code], [diagnostics1, diagnostics2]);
-    }
-
-    [TestMethod]
-    public async Task Generator_TriggerOrStateWithParameters_GeneratesNoCode()
-    {
-        const string code = """
-                            using Twia.StateMachine;
-                            using System.Threading;
-
-                            namespace Twia.StateMachine.CodeGenerator.UnitTests;
-
-                            [StateMachine]
-                            public partial class UnitTestEmptyStateMachine
-                            {
-                                [State, InitialState]
-                                public partial void State1(string name);
-
-                                [Trigger]
-                                public partial void Trigger1Async(CancellationToken ct);
-                            }
-                            """;
-
-        var diagnostics1 = DiagnosticResult
-            .CompilerError("SMG0009")
-            .WithLocation(10, 25)
-            .WithArguments("State1");
-        var diagnostics2 = DiagnosticResult
-            .CompilerError("SMG0009")
-            .WithLocation(13, 25)
-            .WithArguments("Trigger1Async");
-        await _verifier.VerifyGeneratorAsyncWithOnlyDiagnostics([code], [diagnostics1, diagnostics2]);
-    }
-
-    [TestMethod]
-    public async Task Generator_WithMixOfErrors_ReportsThemAll()
-    {
-        const string code = """
-                            using Twia.StateMachine;
-
-                            namespace Twia.StateMachine.CodeGenerator.UnitTests;
-
-                            [StateMachine]
-                            public class UnitTestEmptyStateMachine
-                            {
-                                [Trigger, OnEntry("DoNothing()")]
-                                public partial void State1();
-
-                                [OnExit("DoNothing()")]
-                                public partial void State2();
-                            
-                                [State]
-                                public void State3();
-                            }
-                            """;
-
-        var diagnostics1 = DiagnosticResult
-            .CompilerError("SMG0001")
-            .WithLocation(6, 14)
-            .WithArguments("UnitTestEmptyStateMachine");
-        var diagnostics2 = DiagnosticResult
-            .CompilerError("SMG0003")
-            .WithLocation(6, 14)
-            .WithArguments("UnitTestEmptyStateMachine");
-        var diagnostics3 = DiagnosticResult
-            .CompilerError("SMG0006")
-            .WithLocation(9, 25)
-            .WithArguments("State1");
-        var diagnostics4 = DiagnosticResult
-            .CompilerError("SMG0005")
-            .WithLocation(12, 25)
-            .WithArguments("State2");
-        var diagnostics5 = DiagnosticResult
-            .CompilerError("SMG0007")
-            .WithLocation(15, 17)
-            .WithArguments("State3");
-        await _verifier.VerifyGeneratorAsyncWithOnlyDiagnostics([code], [diagnostics1, diagnostics2, diagnostics3, diagnostics4, diagnostics5]);
-    }
-
-    public TestContext TestContext { get; set; }
-
-    [TestMethod(DisplayName = "GenerateCode")]
-    [DataRow("WithAttributes", DisplayName = "WithAttributes")]
-    [DataRow("WithFullAttributeNames", DisplayName = "WithFullAttributeNames")]
-    [DataRow("NestedClass", DisplayName = "NestedClass")]
-    [DataRow("NoStateNoTriggers", DisplayName = "NoStateNoTriggers")]
-    [DataRow("OnlyStatesAndNoTriggers", DisplayName = "OnlyStatesAndNoTriggers")]
-    [DataRow("WithConditionsAndActions", DisplayName = "WithConditionsAndActions")]
-    [DataRow("Observable", DisplayName = "Observable")]
-    public async Task Generator_GeneratesCode(string testDataName)
-    {
-        var code = await File.ReadAllTextAsync($"TestFiles/{testDataName}.cs", TestContext.CancellationToken);
-        var expectedCode = await File.ReadAllTextAsync($"TestFiles/{testDataName}.e.cs", TestContext.CancellationToken);
-#if SNAPSHOTS
-        _verifier.OutputFile = Path.Join(Path.GetTempPath(), $"{testDataName}.g.cs");
-#endif
-
-        await _verifier.VerifyGeneratorAsync([code], ("*UnitTestEmptyStateMachine*", expectedCode));
+        var outputFile = Path.ChangeExtension(path, ".g.cs");
+        Console.WriteLine($"Output in file: {outputFile}");
+        Console.WriteLine();
+        return new TestFileInfo(name, code, outputFile, [.. diagnostics], [.. generatedSources]);
     }
 }

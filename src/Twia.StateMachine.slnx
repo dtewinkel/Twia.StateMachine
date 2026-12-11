@@ -4,9 +4,18 @@
     <BuildType Name="Release" />
     <BuildType Name="Snapshots" />
   </Configurations>
+  <Folder Name="/.github/" />
+  <Folder Name="/.github/workflows/">
+    <File Path="../.github/workflows/dotnet.yml" />
+  </Folder>
+  <Folder Name="/scripts/">
+    <File Path="../scripts/New-ExpectedResult.ps1" />
+  </Folder>
   <Folder Name="/Solution Items/">
     <File Path="../README.md" />
     <File Path="../.github/workflows/dotnet.yml" />
+    <File Path="../.gitignore" />
+    <File Path="../gitversion.yaml" />
     <File Path="../LICENSE.md" />
     <File Path="global.json" />
   </Folder>

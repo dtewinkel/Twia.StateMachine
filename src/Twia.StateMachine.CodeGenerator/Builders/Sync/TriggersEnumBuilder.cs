@@ -1,0 +1,31 @@
+﻿namespace Twia.StateMachine.CodeGenerator.Builders.Sync;
+
+public class TriggersEnumBuilder : BuilderBase
+{
+    private readonly CSharpDocumentWriter _document;
+    private readonly TriggersBuilder _triggersBuilder;
+    private readonly List<string> _triggers;
+    private readonly StatesBuilder _statesBuilder;
+
+    public TriggersEnumBuilder(CSharpDocumentWriter document, TriggersBuilder triggersBuilder, List<ITriggersProvider> triggersProviders, StatesBuilder statesBuilder)
+    {
+        _document = document;
+        _triggersBuilder = triggersBuilder;
+        _statesBuilder = statesBuilder;
+
+        _triggers = [ .. triggersProviders.Where(provider => provider.IsEnabled).SelectMany(provider => provider.TriggerNames) ];
+    }
+
+    public override bool IsEnabled => _triggers.Count > 0 && _statesBuilder.HasStates;
+
+    public override bool AddTypes()
+    {
+        _document.WriteLine($"private enum {_triggersBuilder.TriggerEnumTypeName}");
+        _document.WriteLineBlockOpen();
+        _document.AddEnumMembers([_triggersBuilder.UndefinedTrigger], firstValue: 0, moreToFollow: true);
+        _document.AddEnumMembers(_triggers);
+        _document.WriteLineBlockClose();
+
+        return true;
+    }
+}

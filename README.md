@@ -165,6 +165,12 @@ public partial class MyStateMachine
 
 ### Transitions
 
+Transition brings the state machine from one state to another, or trigger actions internal in the state. 
+
+#### Normal transitions
+
+A normal transition is defined by the `Transition` attribute.
+
 A transition is triggered by a given trigger and will bring the state machine to the target state.
 
 A transition may have a guard condition that must evaluate to true for the transition to activate.
@@ -185,9 +191,34 @@ public partial class MyStateMachine
 
 The example shows that, when in state `Running`, on reception of the trigger `Stop` the state should transition to the state `Stopped`.
 
-:warning: The `Transition` attribute can only be used on methods that also have the `State` or `InitialState` attribute.
+#### Triggerless transitions
+
+A transition may be triggerless. In that case the `TriggerlessTransition` attribute must be used.
+
+A transition is not triggered, but executes once the state is entered and will bring the state machine to the target state.
+
+A transition may have a guard condition that must evaluate to true for the transition to activate.
+
+A transition may have an action that is executed when the transition executes.
+
+```csharp
+[StateMachine]
+public partial class MyStateMachine
+{
+    [State]
+    [TriggerlessTransition(nameof(Stopped))]
+    [OnEntry("_engine.Stop()")]
+    private partial void Stopping();
+}
+```
+
+The example shows that, when in state `Stopping`, on completion of the entry action, the state should transition to the state `Stopped`.
+
+:warning: The `Transition` and `TriggerlessTransition` attributes can only be used on methods that also have the `State` or `InitialState` attribute.
 
 #### Guard conditions
+
+`Condition` and `Action` snippets are compiled in the generated state-machine class, so they can reference its members, including private members. The generator uses `#line` directives to map compiler diagnostics for these snippets to the source line of the corresponding attribute argument, then restores the generated-file mapping. For multiline snippets, subsequent lines advance from that starting line; diagnostic columns refer to the generated code, not character positions inside the attribute string.
 
 ```csharp
 [StateMachine]
@@ -236,14 +267,49 @@ public partial class MyStateMachine
  }
 ```
 
+Entry and Exit actions cal also define a guard condition.
+
+### Internal Transitions
+
+Internal transitions have a trigger, and an actions and can have a guard condition.
+
+Internal after transitions have a delay, an action and can have a guard condition and a initial delay.
+Internal after every transitions have an interval, an action and can have a guard condition and a initial delay.
+
+Do activities are started once the state is entered and all `OnEntry` actions have completed. They run in a background task until they finish or the state is exited.
+
+```csharp
+[StateMachine]
+public partial class MyStateMachine
+{
+    [InitialState]
+    [Transition(nameof(Run), nameof(Running))]
+    private partial void Stopped();
+
+    [State]
+    [OnEntry("_engine.Run()")]
+    [OnExit("_engine.Stop()")]
+    [Transition(nameof(Stop), nameof(Stopped))]
+    [Internal(nameof(Run), "_engine.Run()")]
+    [InternalAfter("0:00:55", "_engine.StartCooling()")]
+    [InternalAfterEvery("0:00:05", "_engine.CheckTemperature()", InitialDelay = "PT1H")]
+    [TransitionAfter("1:00:00", nameof(Stopped))]
+    private partial void Running();
+ }
+```
+
+Period values used by `TransitionAfter`, `InternalAfter`, `InternalAfterEvery`, and their `InitialDelay` settings must be greater than zero and less than 32 days. Values may use invariant `TimeSpan` format (for example, `"0:00:05"`) or XML duration format (for example, `"PT5S"`). Zero, negative values, values of 32 days or more, and unparseable strings are invalid.
+
+Because internal transitions do not leave the state, their `OnExit` and `OnEntry` actions will not be executed.
+
 ## Generated methods, types, and properties
 
-In addition to the states and trigger, the following methods, types and properties are generated for each state machine class:
+In addition to the states and trigger, the following public methods, types and properties are generated for each state machine class:
 
 - Method `void InitializeStateMachine()`. Initializes the state machine and brings it to the initial state.
 - Enum `State`, embedded in the state machine class. Contains all states of the state machine as enum members.
-  Enum `State` is only generated if at least on of the `StateAccessible` and `Observable` parameters of the `StateMachineAttribute` is `true`.
-- Raad-only property `State CurrentState { get; }`. Returns the current state of the state machine.
+  Enum `State` is only generated as a public type if at least one of the `StateAccessible` and `Observable` parameters of the `StateMachineAttribute` is `true`.
+- Read-only property `State CurrentState { get; }`. Returns the current state of the state machine.
   Property `CurrentState` is only generated if the `StateAccessible` parameter of the `StateMachineAttribute` is `true`.
 - Event `event EventHandler<StateChangedEventArgs<TState>>? OnStateChanged;`. Event to be notified about state changes. 
   Event `OnStateChanged` is only generated if the `Observable` parameter of the `StateMachineAttribute` is `true`.
