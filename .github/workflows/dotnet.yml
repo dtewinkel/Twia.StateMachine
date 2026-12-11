@@ -57,7 +57,7 @@ jobs:
           --configuration ${{ env.Configuration }}
           --no-restore
           -p:VersionPrefix=${{ steps.gitversion.outputs.MajorMinorPatch }}
-          -p:VersionSuffix=${{ steps.gitversion.outputs.PreReleaseLabel }}
+          -p:VersionSuffix=${{ steps.gitversion.outputs.PreReleaseLabelName }}
           -p:SourceRevisionId=${{ steps.gitversion.outputs.FullBuildMetaData }}
           -p:IncludeSourceRevisionInInformationalVersion=false
 
