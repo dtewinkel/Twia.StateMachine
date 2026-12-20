@@ -1,4 +1,4 @@
-﻿using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace Twia.StateMachine.CodeGenerator;
@@ -114,6 +114,42 @@ public static class StateMachineGeneratorDiagnostics
         true,
         "All time-span values must be valid.");
 
+    private static readonly DiagnosticDescriptor _methodMustReturnTaskDescriptor = new(
+        "SMG0013",
+        "Method must return Task",
+        "The method '{0}' must have a Task return type in an asynchronous state machine",
+        "Generator",
+        DiagnosticSeverity.Error,
+        true,
+        "State and trigger methods of a class marked with AsyncStateMachineAttribute must return System.Threading.Tasks.Task.");
+
+    private static readonly DiagnosticDescriptor _valueTaskNotSupportedDescriptor = new(
+        "SMG0014",
+        "ValueTask is not supported",
+        "The method '{0}' returns a ValueTask, which is not supported; use Task instead",
+        "Generator",
+        DiagnosticSeverity.Error,
+        true,
+        "State and trigger methods of an asynchronous state machine must return System.Threading.Tasks.Task. ValueTask is not supported.");
+
+    private static readonly DiagnosticDescriptor _methodMustHaveNoParametersOrCancellationTokenDescriptor = new(
+        "SMG0015",
+        "Method must have no parameters or a single CancellationToken",
+        "The method '{0}' must have no parameters, or a single CancellationToken parameter",
+        "Generator",
+        DiagnosticSeverity.Error,
+        true,
+        "The generated method will use any parameters and therefor should not provide any, except for one optional CancellationToken.");
+
+    private static readonly DiagnosticDescriptor _asyncSnippetInSyncStateMachineDescriptor = new(
+        "SMG0016",
+        "Asynchronous action or condition requires an asynchronous state machine",
+        "The state '{0}' has an asynchronous action or condition, which requires AsyncStateMachineAttribute instead of StateMachineAttribute",
+        "Generator",
+        DiagnosticSeverity.Error,
+        true,
+        "Actions and conditions that return a task or contain an await can only be used in a state machine marked with AsyncStateMachineAttribute.");
+
     public static Diagnostic ClassMustBePartialDiagnostics(ClassDeclarationSyntax declaration)
     {
         return Diagnostic.Create(_classMustBePartialDescriptor, declaration.Identifier.GetLocation(), declaration.Identifier.ToString());
@@ -172,5 +208,25 @@ public static class StateMachineGeneratorDiagnostics
     public static Diagnostic TimeSpanMustBeValid(MethodDeclarationSyntax declarationNode, string timeSpan)
     {
         return Diagnostic.Create(_timeSpanMustBeValidDescriptor, declarationNode.Identifier.GetLocation(), timeSpan, declarationNode.Identifier.ToString());
+    }
+
+    public static Diagnostic MethodMustReturnTask(MethodDeclarationSyntax declarationMethodNode)
+    {
+        return Diagnostic.Create(_methodMustReturnTaskDescriptor, declarationMethodNode.Identifier.GetLocation(), declarationMethodNode.Identifier.ToString());
+    }
+
+    public static Diagnostic ValueTaskNotSupported(MethodDeclarationSyntax declarationMethodNode)
+    {
+        return Diagnostic.Create(_valueTaskNotSupportedDescriptor, declarationMethodNode.Identifier.GetLocation(), declarationMethodNode.Identifier.ToString());
+    }
+
+    public static Diagnostic MethodMustHaveNoParametersOrCancellationToken(MethodDeclarationSyntax declarationMethodNode)
+    {
+        return Diagnostic.Create(_methodMustHaveNoParametersOrCancellationTokenDescriptor, declarationMethodNode.Identifier.GetLocation(), declarationMethodNode.Identifier.ToString());
+    }
+
+    public static Diagnostic AsyncSnippetInSyncStateMachine(MethodDeclarationSyntax declarationMethodNode)
+    {
+        return Diagnostic.Create(_asyncSnippetInSyncStateMachineDescriptor, declarationMethodNode.Identifier.GetLocation(), declarationMethodNode.Identifier.ToString());
     }
 }

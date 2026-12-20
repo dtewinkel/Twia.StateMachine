@@ -1,4 +1,4 @@
-﻿using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
@@ -7,7 +7,7 @@ namespace Twia.StateMachine.CodeGenerator.Declarations;
 [Equatable]
 public sealed partial record MethodDeclaration : Declaration
 {
-    public MethodDeclaration(MethodDeclarationSyntax node, IMethodSymbol method, IList<AttributeData> attributes) : base(node)
+    public MethodDeclaration(MethodDeclarationSyntax node, IMethodSymbol method, IList<AttributeData> attributes, SemanticModel semanticModel) : base(node)
     {
         Name = node.Identifier.ToString();
         Modifiers = node.Modifiers.ToString();
@@ -62,6 +62,7 @@ public sealed partial record MethodDeclaration : Declaration
             if (Transitions.Count > transitionCount)
             {
                 Transitions[^1].SetSourceLocations(attributeData);
+                Transitions[^1].SetSnippetKinds(semanticModel, node.Identifier.SpanStart);
             }
         }
 
@@ -76,6 +77,13 @@ public sealed partial record MethodDeclaration : Declaration
 
     public string Modifiers { get; }
 
+    /// <summary>
+    /// The modifiers with 'async' added just before 'partial', which is where the compiler wants it.
+    /// </summary>
+    public string AsyncModifiers => string.Join(" ", Modifiers
+        .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
+        .SelectMany(modifier => modifier == "partial" ? new[] { "async", modifier } : new[] { modifier }));
+
     public string ReturnType { get; }
 
     public bool IsPartial { get; }
@@ -87,6 +95,18 @@ public sealed partial record MethodDeclaration : Declaration
     public bool IsInitial { get; }
 
     public bool HasParameters => Parameters.Count > 0;
+
+    public bool IsTaskReturnType => ReturnType == CommonTypeNames.Task;
+
+    public bool IsValueTaskReturnType => ReturnType.StartsWith(CommonTypeNames.ValueTaskPrefix, StringComparison.Ordinal);
+
+    /// <summary>
+    /// Name of the single CancellationToken parameter, when the method has exactly that one parameter. Otherwise null.
+    /// </summary>
+    public string? CancellationTokenParameterName
+        => Parameters.Count == 1 && Parameters[0] is { ParameterType: CommonTypeNames.CancellationToken, Modifiers: "" }
+            ? Parameters[0].Name
+            : null;
 
     public bool HasTransitions => Transitions.Count > 0;
 

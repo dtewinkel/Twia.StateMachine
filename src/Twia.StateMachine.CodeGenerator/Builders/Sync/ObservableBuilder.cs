@@ -24,11 +24,11 @@ public class ObservableBuilder : BuilderBase
     {
         if (_statesBuilder.HasStates)
         {
-            _document.WriteLine($"private void {_stateChangedMethodName}(");
+            _document.WriteLine($"private {CommonTypeNames.Void} {_stateChangedMethodName}(");
             _document.Indent++;
             _document.WriteLine($"{_statesBuilder.StateFullTypeName} fromState,");
             _document.WriteLine($"{_statesBuilder.StateFullTypeName} toState,");
-            _document.WriteLine("string reason");
+            _document.WriteLine($"{CommonTypeNames.String} reason");
             _document.WriteLine(")");
             _document.Indent--;
             _document.WriteLineBlockOpen();
@@ -52,7 +52,7 @@ public class ObservableBuilder : BuilderBase
 
             _document.WriteLine("OnStateChanged?.Invoke(this,");
             _document.Indent++;
-            _document.WriteLine($"new global::Twia.StateMachine.StateChangedEventArgs<{_statesBuilder.StateFullTypeName}>({fromState}, {toState}, {reason})");
+            _document.WriteLine($"new {CommonTypeNames.StateChangedEventArgs}<{_statesBuilder.StateFullTypeName}>({fromState}, {toState}, {reason})");
             _document.Indent--;
             _document.WriteLine(");");
         }
@@ -64,7 +64,7 @@ public class ObservableBuilder : BuilderBase
         _document.WriteLine("/// <summary>");
         _document.WriteLine("/// Occurs when the state of the state machine changes.");
         _document.WriteLine("/// </summary>");
-        _document.WriteLine($"public event global::System.EventHandler<global::Twia.StateMachine.StateChangedEventArgs<{_statesBuilder.StateFullTypeName}>>? OnStateChanged;");
+        _document.WriteLine($"public event {CommonTypeNames.EventHandler}<{CommonTypeNames.StateChangedEventArgs}<{_statesBuilder.StateFullTypeName}>>? OnStateChanged;");
         return true;
     }
 

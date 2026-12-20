@@ -1,4 +1,4 @@
-﻿using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Text;
 using System.Diagnostics;
 using System.Text;
@@ -18,7 +18,7 @@ public static class StateMachineSourceBuilder
 
         try
         {
-            using var document = new CSharpDocumentWriter();
+            using var document = new CSharpDocumentWriter { AsyncSnippets = declaration.IsAsync };
 
             var triggerMethodsProvider = new TriggerMethodsProvider(declaration);
             var classCommonBuilder = new ClassCommonBuilder(document, declaration);

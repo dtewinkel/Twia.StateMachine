@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <TargetFrameworks>net11.0;net10.0</TargetFrameworks>
@@ -47,7 +47,11 @@
 
   <ItemGroup>
     <Compile Remove="TestFiles\Sync\**\*.cs" />
+    <Compile Remove="TestFiles\Async\**\*.cs" />
     <None Include="TestFiles\Sync\**\*.cs">
+      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+    </None>
+    <None Include="TestFiles\Async\**\*.cs">
       <CopyToOutputDirectory>Always</CopyToOutputDirectory>
     </None>
   </ItemGroup>

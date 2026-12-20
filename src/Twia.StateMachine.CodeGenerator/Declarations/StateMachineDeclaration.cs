@@ -1,4 +1,4 @@
-﻿using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace Twia.StateMachine.CodeGenerator.Declarations;
@@ -6,11 +6,14 @@ namespace Twia.StateMachine.CodeGenerator.Declarations;
 [Equatable]
 public sealed partial record StateMachineDeclaration : ClassDeclaration
 {
-    public StateMachineDeclaration(ClassDeclarationSyntax node, INamedTypeSymbol symbol) : base(node)
+    public StateMachineDeclaration(ClassDeclarationSyntax node, INamedTypeSymbol symbol, SemanticModel semanticModel, bool isAsync) : base(node)
     {
+        IsAsync = isAsync;
         var stateMachineAttribute = symbol
             .GetAttributes()
-            .Single(attribute => attribute.GetFullName() == StateMachineAttributeNames.StateMachineAttributeName);
+            .First(attribute => attribute.GetFullName() == (isAsync
+                ? StateMachineAttributeNames.AsyncStateMachineAttributeName
+                : StateMachineAttributeNames.StateMachineAttributeName));
         StateAccessible = stateMachineAttribute.NamedArguments.FirstOrDefault(kv => kv.Key == "StateAccessible").Value.Value as bool? ?? true;
         Observable = stateMachineAttribute.NamedArguments.FirstOrDefault(kv => kv.Key == "Observable").Value.Value as bool? ?? false;
 
@@ -31,7 +34,7 @@ public sealed partial record StateMachineDeclaration : ClassDeclaration
             var methodNode = node.Members
                 .First(nodeMember => nodeMember is MethodDeclarationSyntax methodDeclaration
                                      && methodDeclaration.Identifier.ToString() == method.Name);
-            Methods.Add(new MethodDeclaration((MethodDeclarationSyntax)methodNode, method, attributes));
+            Methods.Add(new MethodDeclaration((MethodDeclarationSyntax)methodNode, method, attributes, semanticModel));
         }
     }
 
@@ -43,4 +46,6 @@ public sealed partial record StateMachineDeclaration : ClassDeclaration
     public bool StateAccessible { get; }
 
     public bool Observable { get; }
+
+    public bool IsAsync { get; }
 }

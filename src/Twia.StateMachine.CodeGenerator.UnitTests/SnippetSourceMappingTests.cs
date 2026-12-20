@@ -117,6 +117,16 @@ public sealed class SnippetSourceMappingTests
     }
 
     [TestMethod]
+    public void AwaitSnippetInSyncMachine_ReportsAsyncStateMachineRequirement()
+    {
+        var source = CreateSource("OnEntry(\"await global::System.Threading.Tasks.Task.Yield()\")");
+        var (_, _, generatorDiagnostics) = Generate(source, "Machine.cs");
+
+        var diagnostic = generatorDiagnostics.Single(d => d.Id == "SMG0016");
+        Assert.AreEqual(DiagnosticSeverity.Error, diagnostic.Severity);
+    }
+
+    [TestMethod]
     public void Mapping_UpdatesWhenAttributeMoves()
     {
         var source = CreateSource("OnEntry(\"MissingAction()\")");

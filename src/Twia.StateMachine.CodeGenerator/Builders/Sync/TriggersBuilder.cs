@@ -1,4 +1,4 @@
-﻿namespace Twia.StateMachine.CodeGenerator.Builders.Sync;
+namespace Twia.StateMachine.CodeGenerator.Builders.Sync;
 
 public class TriggersBuilder : BuilderBase, ITriggersProvider
 {
@@ -25,7 +25,10 @@ public class TriggersBuilder : BuilderBase, ITriggersProvider
 
         EntryTriggerName = classCommonBuilder.ToPrivateName("Entry");
 
-        InvokeTriggerMethodName = classCommonBuilder.ToPrivateName("InvokeTrigger");
+        InvokeTriggerMethodName = classCommonBuilder.ToPrivateName($"InvokeTrigger{classCommonBuilder.AsyncSuffix}");
+        DispatchTriggerMethodName = classCommonBuilder.ToPrivateName("DispatchTriggerAsync");
+        LockFieldName = classCommonBuilder.ToPrivateName("Lock");
+        LockHeldFieldName = classCommonBuilder.ToPrivateName("LockHeld");
 
         TriggerNames = [EntryTriggerName];
         IsEnabled = triggerMethodsProvider.IsEnabled || _statesBuilder.HasStates;
@@ -39,6 +42,21 @@ public class TriggersBuilder : BuilderBase, ITriggersProvider
 
     public string InvokeTriggerMethodName { get; }
 
+    /// <summary>
+    /// Async state machines only: the method that dispatches the trigger to the current state, without locking.
+    /// </summary>
+    public string DispatchTriggerMethodName { get; }
+
+    /// <summary>
+    /// Async state machines only: field with the semaphore that serializes the handling of triggers.
+    /// </summary>
+    public string LockFieldName { get; }
+
+    /// <summary>
+    /// Async state machines only: field that tells if the current asynchronous flow already holds the lock, to allow triggers from actions.
+    /// </summary>
+    public string LockHeldFieldName { get; }
+
     public string LastTriggerFieldName { get; }
 
     public override bool IsEnabled { get; }
@@ -50,6 +68,14 @@ public class TriggersBuilder : BuilderBase, ITriggersProvider
         if (_hasStates)
         {
             _document.WriteLine($"private {TriggerEnumTypeName} {LastTriggerFieldName} = {TriggerEnumTypeName}.{UndefinedTrigger};");
+            if (_classCommonBuilder.IsAsync)
+            {
+                _document.WriteLineNoTabs();
+                _document.WriteLine($"private readonly {CommonTypeNames.SemaphoreSlim} {LockFieldName} = new {CommonTypeNames.SemaphoreSlim}(1, 1);");
+                _document.WriteLineNoTabs();
+                _document.WriteLine($"private readonly {CommonTypeNames.AsyncLocal}<{CommonTypeNames.Bool}> {LockHeldFieldName} = new {CommonTypeNames.AsyncLocal}<{CommonTypeNames.Bool}>();");
+            }
+
             return true;
         }
 
@@ -89,15 +115,17 @@ public class TriggersBuilder : BuilderBase, ITriggersProvider
 
                 }
 
-                _document.WriteLine($"{trigger.Modifiers} {trigger.ReturnType} {trigger.Name}({parameters})");
+                var isAsync = _classCommonBuilder.IsAsync;
+                var modifiers = isAsync ? trigger.AsyncModifiers : trigger.Modifiers;
+                _document.WriteLine($"{modifiers} {trigger.ReturnType} {trigger.Name}({parameters})");
                 _document.WriteLineBlockOpen();
                 if (_hasStates)
                 {
                     _classCommonBuilder.AddAssertIsInitialized();
-                    AddInvokeTrigger($"{TriggerEnumTypeName}.{trigger.Name}");
+                    AddInvokeTrigger($"{TriggerEnumTypeName}.{trigger.Name}", trigger.CancellationTokenParameterName ?? "default");
                 }
 
-                if (trigger.ReturnType != CommonTypeNames.Void)
+                if (!isAsync && trigger.ReturnType != CommonTypeNames.Void)
                 {
                     _document.WriteLine($"return default({trigger.ReturnType});");
                 }
@@ -109,8 +137,10 @@ public class TriggersBuilder : BuilderBase, ITriggersProvider
         return triggersAdded;
     }
 
-    public void AddInvokeTrigger(string trigger)
+    public void AddInvokeTrigger(string trigger, string cancellationToken = "default")
     {
-        _document.WriteLine($"{InvokeTriggerMethodName}({trigger});");
+        _document.WriteLine(_classCommonBuilder.IsAsync
+            ? $"await {InvokeTriggerMethodName}({trigger}, {cancellationToken});"
+            : $"{InvokeTriggerMethodName}({trigger});");
     }
 }

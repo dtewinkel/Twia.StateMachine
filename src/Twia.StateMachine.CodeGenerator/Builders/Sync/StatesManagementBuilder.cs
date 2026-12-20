@@ -1,4 +1,4 @@
-﻿using Twia.StateMachine.CodeGenerator.Declarations;
+using Twia.StateMachine.CodeGenerator.Declarations;
 
 namespace Twia.StateMachine.CodeGenerator.Builders.Sync;
 
@@ -38,7 +38,7 @@ public class StatesManagementBuilder : BuilderBase
 
     public override bool AddFields()
     {
-        _document.WriteLine($"private bool {_isInitializedFieldName} = false;");
+        _document.WriteLine($"private {CommonTypeNames.Bool} {_isInitializedFieldName} = false;");
         return true;
     }
 
@@ -50,27 +50,35 @@ public class StatesManagementBuilder : BuilderBase
 
     private void AddInitializeMethod()
     {
+        var isAsync = _classCommonBuilder.IsAsync;
+        var initializeMethodName = isAsync ? "InitializeStateMachineAsync" : "InitializeStateMachine";
         _document.WriteLine("/// <summary>");
         _document.WriteLine("/// Initialize the state machine before it is used.");
         _document.WriteLine("/// </summary>");
         _document.WriteLine("/// <remarks>");
         _document.WriteLine("/// The state machine must be initialized once (and only once) before any of the other generated methods and properties can be used.");
         _document.WriteLine("/// </remarks>");
-        _document.WriteLine("/// <exception cref=\"global::System.InvalidOperationException\">");
-        _document.WriteLine("/// InitializeStateMachine() can only be called once in the life of a state machine");
+        if (isAsync)
+        {
+            _document.WriteLine("/// <param name=\"cancellationToken\">Token to cancel the initialization.</param>");
+        }
+        _document.WriteLine($"/// <exception cref=\"{CommonTypeNames.InvalidOperationException}\">");
+        _document.WriteLine($"/// {initializeMethodName}() can only be called once in the life of a state machine");
         _document.WriteLine("/// </exception>");
-        _document.WriteLine("public void InitializeStateMachine()");
+        _document.WriteLine(isAsync
+            ? $"public async {CommonTypeNames.Task} {initializeMethodName}({CommonTypeNames.CancellationToken} cancellationToken = default)"
+            : $"public {CommonTypeNames.Void} {initializeMethodName}()");
         _document.WriteLineBlockOpen();
         _document.WriteLine($"if ({_isInitializedFieldName})");
         _document.WriteLineBlockOpen();
-        _document.WriteLine("""throw new global::System.InvalidOperationException("'InitializeStateMachine()' can only be called once in the lifecycle of a state machine instance.");""");
+        _document.WriteLine($$"""throw new {{CommonTypeNames.InvalidOperationException}}("'{{initializeMethodName}}()' can only be called once in the lifecycle of a state machine instance.");""");
         _document.WriteLineBlockClose();
         if (_statesBuilder.HasInitialState)
         {
             var initialStateName = _statesBuilder.InitialStateName;
             _document.WriteLineNoTabs();
             _document.WriteLine($"// Move to initial state '{initialStateName}'.");
-            _document.WriteLine($"{_statesBuilder.EnterStateMethodName}({_statesBuilder.StateFullTypeName}.{initialStateName}, \"Initial\");");
+            _document.WriteLine(_statesBuilder.EnterStateStatement(initialStateName!, "\"Initial\"", "cancellationToken"));
         }
 
         if (!_statesBuilder.HasStates)
@@ -104,18 +112,35 @@ public class StatesManagementBuilder : BuilderBase
     {
         const string stateParameterName = "state";
         const string reasonParameterName = "reason";
-        _document.WriteLine($"private void {_statesBuilder.EnterStateMethodName}({_statesBuilder.StateFullTypeName} {stateParameterName}, string {reasonParameterName})");
+        const string cancellationTokenName = "cancellationToken";
+        if (_classCommonBuilder.IsAsync)
+        {
+            _document.WriteLine($"private async {CommonTypeNames.Task} {_statesBuilder.EnterStateMethodName}({_statesBuilder.StateFullTypeName} {stateParameterName}, {CommonTypeNames.String} {reasonParameterName}, {CommonTypeNames.CancellationToken} {cancellationTokenName})");
+        }
+        else
+        {
+            _document.WriteLine($"private {CommonTypeNames.Void} {_statesBuilder.EnterStateMethodName}({_statesBuilder.StateFullTypeName} {stateParameterName}, {CommonTypeNames.String} {reasonParameterName})");
+        }
         _document.WriteLineBlockOpen();
         _afterTransitionsBuilder.AddClearTimers();
         _observableBuilder.AddObserveStateChange(stateParameterName, reasonParameterName);
         _document.WriteLine($"{_statesBuilder.StateFieldName} = {stateParameterName};");
-        _triggersBuilder.AddInvokeTrigger($"{_triggersBuilder.TriggerEnumTypeName}.{_triggersBuilder.EntryTriggerName}");
+        _triggersBuilder.AddInvokeTrigger($"{_triggersBuilder.TriggerEnumTypeName}.{_triggersBuilder.EntryTriggerName}", cancellationTokenName);
         _document.WriteLineBlockClose();
     }
 
     private void AddInvokeTriggerMethod()
     {
-        _document.WriteLine($"private void {_triggersBuilder.InvokeTriggerMethodName}({_triggersBuilder.TriggerEnumTypeName} trigger)");
+        if (_classCommonBuilder.IsAsync)
+        {
+            AddAsyncLockingInvokeTriggerMethod();
+            _document.WriteLineNoTabs();
+            _document.WriteLine($"private async {CommonTypeNames.Task} {_triggersBuilder.DispatchTriggerMethodName}({_triggersBuilder.TriggerEnumTypeName} trigger, {CommonTypeNames.CancellationToken} cancellationToken)");
+        }
+        else
+        {
+            _document.WriteLine($"private {CommonTypeNames.Void} {_triggersBuilder.InvokeTriggerMethodName}({_triggersBuilder.TriggerEnumTypeName} trigger)");
+        }
         _document.WriteLineBlockOpen();
         _document.WriteLine($"{_triggersBuilder.LastTriggerFieldName} = trigger;");
         if (_statesBuilder.HasStates)
@@ -130,14 +155,27 @@ public class StatesManagementBuilder : BuilderBase
                 _document.WriteLine($"case {_statesBuilder.StateFullTypeName}.{stateName}:");
                 _document.Indent++;
                 var state = _statesBuilder.GetState(stateName);
-                if (state is { ReturnType: CommonTypeNames.Void, HasParameters: false })
+                if (_classCommonBuilder.IsAsync)
+                {
+                    if (state.IsTaskReturnType && (!state.HasParameters || state.CancellationTokenParameterName is not null))
+                    {
+                        var argument = state.HasParameters ? "cancellationToken" : "";
+                        _document.WriteLine($"await {stateName}({argument});");
+                        _document.WriteLine("break;");
+                    }
+                    else
+                    {
+                        _document.WriteLine($"throw new {CommonTypeNames.InvalidOperationException}(\"The state '{stateName}' is not usable because it does not have the right signature.\");");
+                    }
+                }
+                else if (state is { ReturnType: CommonTypeNames.Void, HasParameters: false })
                 {
                     _document.WriteLine($"{stateName}();");
                     _document.WriteLine("break;");
                 }
                 else
                 {
-                    _document.WriteLine($"throw new global::System.InvalidOperationException(\"The state '{stateName}' is not usable because it does not have the right signature.\");");
+                    _document.WriteLine($"throw new {CommonTypeNames.InvalidOperationException}(\"The state '{stateName}' is not usable because it does not have the right signature.\");");
                 }
                 _document.Indent--;
             }
@@ -148,13 +186,44 @@ public class StatesManagementBuilder : BuilderBase
         _document.WriteLineBlockClose();
     }
 
+    private void AddAsyncLockingInvokeTriggerMethod()
+    {
+        var lockField = _triggersBuilder.LockFieldName;
+        var lockHeldField = _triggersBuilder.LockHeldFieldName;
+        var dispatch = _triggersBuilder.DispatchTriggerMethodName;
+
+        _document.WriteLine($"private async {CommonTypeNames.Task} {_triggersBuilder.InvokeTriggerMethodName}({_triggersBuilder.TriggerEnumTypeName} trigger, {CommonTypeNames.CancellationToken} cancellationToken)");
+        _document.WriteLineBlockOpen();
+        _document.WriteLine("// Triggers raised from within an action, condition, or state of this state machine are handled immediately, like in a synchronous state machine.");
+        _document.WriteLine($"if ({lockHeldField}.Value)");
+        _document.WriteLineBlockOpen();
+        _document.WriteLine($"await {dispatch}(trigger, cancellationToken);");
+        _document.WriteLine("return;");
+        _document.WriteLineBlockClose();
+        _document.WriteLineNoTabs();
+        _document.WriteLine("// All other triggers (including those of timers) are handled one at a time.");
+        _document.WriteLine($"await {lockField}.WaitAsync(cancellationToken);");
+        _document.WriteLine($"{lockHeldField}.Value = true;");
+        _document.WriteLine("try");
+        _document.WriteLineBlockOpen();
+        _document.WriteLine($"await {dispatch}(trigger, cancellationToken);");
+        _document.WriteLineBlockClose();
+        _document.WriteLine("finally");
+        _document.WriteLineBlockOpen();
+        _document.WriteLine($"{lockHeldField}.Value = false;");
+        _document.WriteLine($"{lockField}.Release();");
+        _document.WriteLineBlockClose();
+        _document.WriteLineBlockClose();
+    }
+
     private void AddAssertIsInitialized()
     {
-        _document.WriteLine($"private void {_classCommonBuilder.AssertIsInitializedMethodName}()");
+        var initializeMethodName = _classCommonBuilder.IsAsync ? "InitializeStateMachineAsync" : "InitializeStateMachine";
+        _document.WriteLine($"private {CommonTypeNames.Void} {_classCommonBuilder.AssertIsInitializedMethodName}()");
         _document.WriteLineBlockOpen();
         _document.WriteLine($"if (!{_isInitializedFieldName})");
         _document.WriteLineBlockOpen();
-        _document.WriteLine($"""throw new global::System.InvalidOperationException("The state machine is not initialized yet. Call 'InitializeStateMachine()' on the {_classCommonBuilder.StateMachineName} instance before using it.");""");
+        _document.WriteLine($"""throw new {CommonTypeNames.InvalidOperationException}("The state machine is not initialized yet. Call '{initializeMethodName}()' on the {_classCommonBuilder.StateMachineName} instance before using it.");""");
         _document.WriteLineBlockClose();
         _document.WriteLineBlockClose();
     }
@@ -204,14 +273,18 @@ public class StatesManagementBuilder : BuilderBase
                     parameters = string.Join(", ", parameterList);
 
                 }
-                _document.WriteLine($"{state.Modifiers} {state.ReturnType} {state.Name}({parameters})");
+                var isAsync = _classCommonBuilder.IsAsync;
+                var cancellationToken = state.CancellationTokenParameterName ?? "default";
+                _document.WriteLine($"{(isAsync ? state.AsyncModifiers : state.Modifiers)} {state.ReturnType} {state.Name}({parameters})");
                 _document.WriteLineBlockOpen();
 
-                var onExitCall = hasExitTransactions ? $"OnExit{state.Name}();" : null;
+                var onExitCall = hasExitTransactions ? $"{(isAsync ? "await " : "")}OnExit{state.Name}();" : null;
 
                 if (hasExitTransactions)
                 {
-                    _document.WriteLine($"void OnExit{state.Name}()");
+                    _document.WriteLine(isAsync
+                        ? $"async {CommonTypeNames.Task} OnExit{state.Name}()"
+                        : $"{CommonTypeNames.Void} OnExit{state.Name}()");
                     _document.WriteLineBlockOpen();
                     foreach (var transitionDeclaration in onExitTransitions)
                     {
@@ -249,8 +322,8 @@ public class StatesManagementBuilder : BuilderBase
                                 _document.WriteConditionActionAndTransition(transition, onExitCall,
                                     (document, declaration) =>
                                     {
-                                        document.WriteLine(
-                                            $"{_statesBuilder.EnterStateMethodName}({_statesBuilder.StateFullTypeName}.{declaration.TargetState}, \"Triggerless\");");
+                                        document.WriteLine(_statesBuilder.EnterStateStatement(
+                                            declaration.TargetState, "\"Triggerless\"", cancellationToken));
                                     }
                                 );
                             }
@@ -279,8 +352,8 @@ public class StatesManagementBuilder : BuilderBase
                                             _document.WriteConditionActionAndTransition(transition, onExitCall,
                                                 (document, declaration) =>
                                                 {
-                                                    document.WriteLine(
-                                                        $"{_statesBuilder.EnterStateMethodName}({_statesBuilder.StateFullTypeName}.{declaration.TargetState}, \"Trigger: {trigger.Key}\");");
+                                                    document.WriteLine(_statesBuilder.EnterStateStatement(
+                                                        declaration.TargetState, $"\"Trigger: {trigger.Key}\"", cancellationToken));
                                                 }
                                             );
                                         }
@@ -304,13 +377,13 @@ public class StatesManagementBuilder : BuilderBase
 
                     if (hasAfterTransitions)
                     {
-                        _afterTransitionsBuilder.AddTimerTransitions(stateName, first, onExitCall);
+                        _afterTransitionsBuilder.AddTimerTransitions(stateName, first, onExitCall, cancellationToken);
                     }
 
                     _document.WriteLineBlockClose();
                 }
 
-                if (state.ReturnType != CommonTypeNames.Void)
+                if (!isAsync && state.ReturnType != CommonTypeNames.Void)
                 {
                     _document.WriteLine($"return default({state.ReturnType});");
                 }
@@ -336,7 +409,7 @@ public class StatesManagementBuilder : BuilderBase
         _document.WriteLine("/// <value>");
         _document.WriteLine("/// The current state of the state machine.");
         _document.WriteLine("/// </value>");
-        _document.WriteLine("/// <exception cref=\"global::System.InvalidOperationException\">");
+        _document.WriteLine($"/// <exception cref=\"{CommonTypeNames.InvalidOperationException}\">");
         _document.WriteLine("/// the state is not initialized yet");
         _document.WriteLine("/// </exception>");
         _document.WriteLine("public State CurrentState");

@@ -1,4 +1,4 @@
-﻿using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace Twia.StateMachine.CodeGenerator.Declarations;
@@ -21,6 +21,16 @@ public abstract partial record TransitionDeclaration
     public SnippetSourceLocation? ConditionSource { get; private set; }
 
     public SnippetSourceLocation? ActionSource { get; private set; }
+
+    public SnippetKind ConditionKind { get; private set; }
+
+    public SnippetKind ActionKind { get; private set; }
+
+    public void SetSnippetKinds(SemanticModel semanticModel, int position)
+    {
+        ConditionKind = SnippetAnalyzer.Analyze(Condition, semanticModel, position);
+        ActionKind = SnippetAnalyzer.Analyze(Action, semanticModel, position);
+    }
 
     public void SetSourceLocations(AttributeData attributeData)
     {

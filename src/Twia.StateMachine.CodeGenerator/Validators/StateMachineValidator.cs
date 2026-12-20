@@ -10,14 +10,44 @@ public class StateMachineValidator : BaseValidator
     {
         base.MethodsSignaturesAreCorrect(context, declaration);
         foreach (var declarationMethod in declaration.Methods)
-        { 
-            if ((declarationMethod.IsState || declarationMethod.IsTrigger) && declarationMethod.ReturnType is not "void")
+        {
+            var node = (MethodDeclarationSyntax)declarationMethod.Node;
+
+            if (declaration.IsAsync)
             {
-                context.ReportDiagnostic(StateMachineGeneratorDiagnostics.MethodMustHaveVoidReturnType((MethodDeclarationSyntax)declarationMethod.Node));
+                if (declarationMethod.IsState || declarationMethod.IsTrigger)
+                {
+                    if (declarationMethod.IsValueTaskReturnType)
+                    {
+                        context.ReportDiagnostic(StateMachineGeneratorDiagnostics.ValueTaskNotSupported(node));
+                    }
+                    else if (!declarationMethod.IsTaskReturnType)
+                    {
+                        context.ReportDiagnostic(StateMachineGeneratorDiagnostics.MethodMustReturnTask(node));
+                    }
+
+                    if (declarationMethod.HasParameters && declarationMethod.CancellationTokenParameterName is null)
+                    {
+                        context.ReportDiagnostic(StateMachineGeneratorDiagnostics.MethodMustHaveNoParametersOrCancellationToken(node));
+                    }
+                }
+
+                continue;
+            }
+
+            if ((declarationMethod.IsState || declarationMethod.IsTrigger) && declarationMethod.ReturnType is not CommonTypeNames.Void)
+            {
+                context.ReportDiagnostic(StateMachineGeneratorDiagnostics.MethodMustHaveVoidReturnType(node));
             }
             if ((declarationMethod.IsState || declarationMethod.IsTrigger) && declarationMethod.HasParameters)
             {
-                context.ReportDiagnostic(StateMachineGeneratorDiagnostics.MethodMustHaveNoParameters((MethodDeclarationSyntax)declarationMethod.Node));
+                context.ReportDiagnostic(StateMachineGeneratorDiagnostics.MethodMustHaveNoParameters(node));
+            }
+
+            if (declarationMethod.Transitions.Any(transition =>
+                    transition.ConditionKind != SnippetKind.Sync || transition.ActionKind != SnippetKind.Sync))
+            {
+                context.ReportDiagnostic(StateMachineGeneratorDiagnostics.AsyncSnippetInSyncStateMachine(node));
             }
         }
     }

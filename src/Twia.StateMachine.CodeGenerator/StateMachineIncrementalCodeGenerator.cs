@@ -1,4 +1,4 @@
-﻿using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Twia.StateMachine.CodeGenerator.Builders;
 using Twia.StateMachine.CodeGenerator.Declarations;
@@ -11,10 +11,14 @@ public class StateMachineIncrementalCodeGenerator: IIncrementalGenerator
 {
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
-        var stateMachineLogicDeclaration = context.SyntaxProvider
-                .ForAttributeWithMetadataName(StateMachineAttributeNames.StateMachineAttributeName, SyntaxProviderPredicate, Transform);
+        var syntaxProvider = context.SyntaxProvider;
+        var stateMachineDeclaration = syntaxProvider
+            .ForAttributeWithMetadataName(StateMachineAttributeNames.StateMachineAttributeName, SyntaxProviderPredicate, (c, ct) => Transform(c, false, ct));
+        var asyncStateMachineDeclaration = syntaxProvider
+            .ForAttributeWithMetadataName(StateMachineAttributeNames.AsyncStateMachineAttributeName, SyntaxProviderPredicate, (c, ct) => Transform(c, true, ct));
 
-        context.RegisterSourceOutput(stateMachineLogicDeclaration, AddSource);
+        context.RegisterSourceOutput(stateMachineDeclaration, AddSource);
+        context.RegisterSourceOutput(asyncStateMachineDeclaration, AddSource);
     }
 
     private static void AddSource(SourceProductionContext context, StateMachineDeclaration declaration)
@@ -30,11 +34,11 @@ public class StateMachineIncrementalCodeGenerator: IIncrementalGenerator
     private static bool SyntaxProviderPredicate(SyntaxNode syntaxNode, CancellationToken _)
         => syntaxNode is ClassDeclarationSyntax;
 
-    private static StateMachineDeclaration Transform(GeneratorAttributeSyntaxContext context, CancellationToken _)
+    private static StateMachineDeclaration Transform(GeneratorAttributeSyntaxContext context, bool isAsync, CancellationToken _)
     {
         var classNode = (ClassDeclarationSyntax)context.TargetNode;
         var classSymbol = (INamedTypeSymbol)context.TargetSymbol;
 
-        return new StateMachineDeclaration(classNode, classSymbol);
+        return new StateMachineDeclaration(classNode, classSymbol, context.SemanticModel, isAsync);
     }
 }

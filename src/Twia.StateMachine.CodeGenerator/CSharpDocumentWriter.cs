@@ -1,4 +1,4 @@
-﻿using System.CodeDom.Compiler;
+using System.CodeDom.Compiler;
 using System.Globalization;
 using System.Text;
 using Twia.StateMachine.CodeGenerator.Declarations;
@@ -8,6 +8,21 @@ namespace Twia.StateMachine.CodeGenerator;
 public class CSharpDocumentWriter(int capacity = 10000)
     : IndentedTextWriter(new StringWriter(new StringBuilder(capacity), CultureInfo.InvariantCulture))
 {
+    /// <summary>
+    /// When true, snippets that are awaitable are awaited in the generated code.
+    /// </summary>
+    public bool AsyncSnippets { get; init; }
+
+    private string ToConditionText(TransitionDeclaration transition)
+        => AsyncSnippets && transition.ConditionKind == SnippetKind.Awaitable
+            ? $"await ({transition.Condition})"
+            : transition.Condition!;
+
+    private string ToActionText(TransitionDeclaration transition)
+        => AsyncSnippets && transition.ActionKind == SnippetKind.Awaitable
+            ? SnippetAnalyzer.ToAwaited(transition.Action!)
+            : transition.Action!;
+
     public void WriteLineBlockOpen()
     {
         WriteLine("{");
@@ -63,7 +78,7 @@ public class CSharpDocumentWriter(int capacity = 10000)
 
         if (hasCondition)
         {
-            WriteMappedLine($"if ({condition})", transitionDeclaration.ConditionSource);
+            WriteMappedLine($"if ({ToConditionText(transitionDeclaration)})", transitionDeclaration.ConditionSource);
             WriteLineBlockOpen();
         }
 
@@ -74,7 +89,7 @@ public class CSharpDocumentWriter(int capacity = 10000)
 
         if (hasAction)
         {
-            WriteMappedLine($"{action};", transitionDeclaration.ActionSource);
+            WriteMappedLine($"{ToActionText(transitionDeclaration)};", transitionDeclaration.ActionSource);
             WriteLineNoTabs();
         }
 
@@ -90,14 +105,13 @@ public class CSharpDocumentWriter(int capacity = 10000)
     {
         var condition = transitionDeclaration.Condition;
         var hasCondition = !string.IsNullOrWhiteSpace(condition);
-        var action = transitionDeclaration.Action;
 
         if (hasCondition)
         {
-            WriteMappedLine($"if ({condition})", transitionDeclaration.ConditionSource);
+            WriteMappedLine($"if ({ToConditionText(transitionDeclaration)})", transitionDeclaration.ConditionSource);
             WriteLineBlockOpen();
         }
-        WriteMappedLine($"{action};", transitionDeclaration.ActionSource);
+        WriteMappedLine($"{ToActionText(transitionDeclaration)};", transitionDeclaration.ActionSource);
         if (hasCondition)
         {
             WriteLineBlockClose();

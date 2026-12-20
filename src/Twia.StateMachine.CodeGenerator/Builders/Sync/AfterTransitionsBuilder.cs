@@ -1,4 +1,4 @@
-﻿using Twia.StateMachine.CodeGenerator.Declarations;
+using Twia.StateMachine.CodeGenerator.Declarations;
 
 namespace Twia.StateMachine.CodeGenerator.Builders.Sync;
 
@@ -54,19 +54,31 @@ public class AfterTransitionsBuilder : BuilderBase, ITriggersProvider
 
     public override bool AddFields()
     {
-        _document.WriteLine($"private global::System.Collections.Generic.List<global::System.Threading.ITimer> {_timersBackingFieldName} = [];");
+        _document.WriteLine($"private {CommonTypeNames.List}<{CommonTypeNames.ITimer}> {_timersBackingFieldName} = [];");
         return true;
     }
     public override bool AddPrivateMethods()
     {
         var timerCallback = _classCommonBuilder.ToPrivateName("TimerCallback");
 
-        _document.WriteLine($"private void {_startTimerMethodName}(global::System.TimeSpan delay, global::System.TimeSpan period, {_triggersBuilder.TriggerEnumTypeName} trigger)");
+        _document.WriteLine($"private {CommonTypeNames.Void} {_startTimerMethodName}({CommonTypeNames.TimeSpan} delay, {CommonTypeNames.TimeSpan} period, {_triggersBuilder.TriggerEnumTypeName} trigger)");
         _document.Indent++;
-        _document.WriteLine($"=> {_timersBackingFieldName}.Add(new global::System.Threading.Timer({timerCallback}, trigger, delay, period));");
+        _document.WriteLine($"=> {_timersBackingFieldName}.Add(new {CommonTypeNames.Timer}({timerCallback}, trigger, delay, period));");
         _document.Indent--;
         _document.WriteLineNoTabs();
-        _document.WriteLine($"private void {timerCallback}(object? trigger)");
+        if (_classCommonBuilder.IsAsync)
+        {
+            // A timer callback has no caller to report to, so an exception ends up on the thread pool, just like the synchronous version.
+            _document.WriteLine($"private async {CommonTypeNames.Void} {timerCallback}({CommonTypeNames.Object}? trigger)");
+            _document.WriteLineBlockOpen();
+            _document.WriteLine("// The timer was started by a flow that may hold the lock, but this callback is a new flow.");
+            _document.WriteLine($"{_triggersBuilder.LockHeldFieldName}.Value = false;");
+            _triggersBuilder.AddInvokeTrigger($"({_triggersBuilder.TriggerEnumTypeName})trigger!");
+            _document.WriteLineBlockClose();
+            return true;
+        }
+
+        _document.WriteLine($"private {CommonTypeNames.Void} {timerCallback}({CommonTypeNames.Object}? trigger)");
         _document.Indent++;
         _document.Write("=> ");
         _triggersBuilder.AddInvokeTrigger($"({_triggersBuilder.TriggerEnumTypeName})trigger!");
@@ -131,11 +143,11 @@ public class AfterTransitionsBuilder : BuilderBase, ITriggersProvider
     private static string ToConstructor(TimeSpan? timeSpan)
     {
         return timeSpan is null 
-            ? "global::System.Threading.Timeout.InfiniteTimeSpan" 
-            : $"new global::System.TimeSpan({timeSpan.Value.Ticks})";
+            ? $"{CommonTypeNames.Timeout}.InfiniteTimeSpan" 
+            : $"new {CommonTypeNames.TimeSpan}({timeSpan.Value.Ticks})";
     }
 
-    public void AddTimerTransitions(string stateName, bool first, string? onExitCall)
+    public void AddTimerTransitions(string stateName, bool first, string? onExitCall, string cancellationToken)
     {
         if (_transitions.TryGetValue(stateName, out var transitions))
         {
@@ -153,8 +165,8 @@ public class AfterTransitionsBuilder : BuilderBase, ITriggersProvider
                             _document.WriteConditionActionAndTransition(transition, onExitCall,
                                 (document, declaration) =>
                                 {
-                                    document.WriteLine(
-                                        $"{_statesBuilder.EnterStateMethodName}({_statesBuilder.StateFullTypeName}.{declaration.TargetState}, \"After: {declaration.Trigger}\");");
+                                    document.WriteLine(_statesBuilder.EnterStateStatement(
+                                        declaration.TargetState, $"\"After: {declaration.Trigger}\"", cancellationToken));
                                 }
                             );
                         }

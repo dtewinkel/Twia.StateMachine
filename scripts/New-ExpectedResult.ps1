@@ -41,6 +41,9 @@ param(
 	[Parameter(Mandatory = $true, ParameterSetName = 'All')]
 	[switch] $All,
 
+	[Parameter(Mandatory = $true, ParameterSetName = 'PathPrefix')]
+	[string] $PathPrefix,
+
 	[string] $Framework = 'net10.0',
 
 	[string] $Configuration = 'Debug'
@@ -73,10 +76,21 @@ function Invoke-Tests([string[]] $Arguments) {
 	}
 }
 
-if ($All) {
+if ($All -or -not [string]::IsNullOrWhiteSpace($PathPrefix)) {
 	$expectedFiles = @(Get-ChildItem -LiteralPath $testFilesDir -Recurse -Filter '*.e.cs' -File)
+	if (-not $All) {
+		$prefix = $PathPrefix.Trim().TrimEnd([char[]]@([IO.Path]::DirectorySeparatorChar, [IO.Path]::AltDirectorySeparatorChar))
+		if ([string]::IsNullOrWhiteSpace($prefix) -or [IO.Path]::IsPathRooted($prefix) -or $prefix -match '(^|[\\/])\.\.([\\/]|$)') {
+			throw "Path prefix '$PathPrefix' must be a non-empty relative path under '$testFilesDir'."
+		}
+		$prefix = $prefix.Replace([IO.Path]::AltDirectorySeparatorChar, [IO.Path]::DirectorySeparatorChar) + [IO.Path]::DirectorySeparatorChar
+		$expectedFiles = @($expectedFiles | Where-Object {
+			$relative = [IO.Path]::GetRelativePath($testFilesDir, $_.FullName).Replace([IO.Path]::AltDirectorySeparatorChar, [IO.Path]::DirectorySeparatorChar)
+			$relative.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)
+		})
+	}
 	if ($expectedFiles.Count -eq 0) {
-		throw "No expected result files found under '$testFilesDir'."
+		throw "No expected result files found under '$testFilesDir' for prefix '$PathPrefix'."
 	}
 
 	# 1. Build once and remove stale generated files.
@@ -96,10 +110,10 @@ if ($All) {
 	}
 
 	# 2. Run all tests once to produce the generated files. Failures are expected for changed results.
-	Write-Host "Running all tests on $Framework to generate output..."
+	Write-Host "Running tests on $Framework to generate output..."
 	$null = Invoke-Tests @('--no-build')
 
-	# 3. Update all expected files from the generated files.
+	# 3. Update the selected expected files from the generated files.
 	$missing = [Collections.Generic.List[string]]::new()
 	foreach ($expected in $expectedFiles) {
 		$relative = [IO.Path]::GetRelativePath($testFilesDir, $expected.FullName)

@@ -302,6 +302,15 @@ Period values used by `TransitionAfter`, `InternalAfter`, `InternalAfterEvery`, 
 
 Because internal transitions do not leave the state, their `OnExit` and `OnEntry` actions will not be executed.
 
+## Async state machines
+
+Mark the class with `[AsyncStateMachine]` instead of `[StateMachine]`. It has the same properties. Note that `System.Runtime.CompilerServices.AsyncStateMachineAttribute` has the same name; use the `Twia.StateMachine` namespace explicitly if both are in scope.
+
+- Trigger and state methods must be `partial` and return `Task` (`ValueTask` is not supported, SMG0014; other return types give SMG0013). They may have no parameters or a single `CancellationToken` (SMG0015).
+- Conditions and actions may be sync or async. Expressions returning `Task`/`Task<T>` are awaited, and expressions containing `await` are supported. Using async snippets in a `[StateMachine]` gives SMG0016.
+- Call `await InitializeStateMachineAsync()` before use.
+- Trigger invocations, including timers, are serialized with a `SemaphoreSlim`. Triggers raised from within actions or states run directly, so they do not deadlock.
+
 ## Generated methods, types, and properties
 
 In addition to the states and trigger, the following public methods, types and properties are generated for each state machine class:

@@ -1,4 +1,4 @@
-﻿using Twia.StateMachine.CodeGenerator.Declarations;
+using Twia.StateMachine.CodeGenerator.Declarations;
 
 namespace Twia.StateMachine.CodeGenerator.Builders.Sync;
 
@@ -16,7 +16,7 @@ public class StatesBuilder : BuilderBase
         _classCommonBuilder = classCommonBuilder;
         _stateIsPublic = declaration.StateAccessible || declaration.Observable;
         StateFieldName = _classCommonBuilder.ToPrivateName("CurrentState");
-        EnterStateMethodName = _classCommonBuilder.ToPrivateName("EnterState");
+        EnterStateMethodName = _classCommonBuilder.ToPrivateName($"EnterState{classCommonBuilder.AsyncSuffix}");
         _stateTypeName = _stateIsPublic ? "State" : _classCommonBuilder.ToPrivateName("State");
         StateFullTypeName = $"{classCommonBuilder.StateMachineName}.{_stateTypeName}";
         UndefinedStateName = _classCommonBuilder.ToPrivateName("StateUndefined");
@@ -44,6 +44,20 @@ public class StatesBuilder : BuilderBase
     public string EnterStateMethodName { get; }
 
     public MethodDeclaration GetState(string stateName) => _states[stateName];
+
+    /// <summary>
+    /// The statement that moves the state machine to another state.
+    /// </summary>
+    /// <param name="targetState">Name of the state to move to.</param>
+    /// <param name="reasonLiteral">The reason, as C# string literal text.</param>
+    /// <param name="cancellationToken">Expression of the cancellation token to pass on; only used for async state machines.</param>
+    public string EnterStateStatement(string targetState, string reasonLiteral, string cancellationToken)
+    {
+        var call = $"{EnterStateMethodName}({StateFullTypeName}.{targetState}, {reasonLiteral}";
+        return _classCommonBuilder.IsAsync
+            ? $"await {call}, {cancellationToken});"
+            : $"{call});";
+    }
 
     public bool StateExists(string stateName) => _states.ContainsKey(stateName);
 

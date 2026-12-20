@@ -53,7 +53,7 @@ public partial class LightingStateMachine
     [TransitionAfter("PT20M20.4S", nameof(LightOff), Condition = "_counter > 6", Action = "_counter = 0")]
     [InternalAfter("PT1S", "_counter = 0", Condition = "_counter > 0")]
     [InternalAfterEvery("PT10S", "_counter++", InitialDelay = "PT20S")]
-    [State]
+    [State] 
     private partial void AutoManualToOff();
 
     [Trigger]
