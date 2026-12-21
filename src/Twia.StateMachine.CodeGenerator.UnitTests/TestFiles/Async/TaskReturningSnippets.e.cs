@@ -36,9 +36,16 @@ public partial class UnitTestStateMachine
 
     private __{{GeneratedId}}_Trigger __{{GeneratedId}}_LastTrigger = __{{GeneratedId}}_Trigger.__{{GeneratedId}}_Undefined;
 
-    private readonly global::System.Threading.SemaphoreSlim __{{GeneratedId}}_Lock = new global::System.Threading.SemaphoreSlim(1, 1);
-
-    private readonly global::System.Threading.AsyncLocal<bool> __{{GeneratedId}}_LockHeld = new global::System.Threading.AsyncLocal<bool>();
+    private readonly object __{{GeneratedId}}_Lock = new();
+    private readonly global::System.Collections.Generic.Queue<(__{{GeneratedId}}_Trigger Trigger, global::System.Threading.CancellationToken Token, global::System.Threading.Tasks.TaskCompletionSource<bool> Completion, long? Generation)> __{{GeneratedId}}_Lock_Queue = new();
+    private bool __{{GeneratedId}}_Lock_Processing;
+    private bool __{{GeneratedId}}_Lock_Initializing;
+    private long __{{GeneratedId}}_Lock_Generation;
+    private global::System.Exception? __{{GeneratedId}}_Lock_Failure;
+    private readonly global::System.Threading.Tasks.TaskCompletionSource<bool> __{{GeneratedId}}_Lock_Fault = new(global::System.Threading.Tasks.TaskCreationOptions.RunContinuationsAsynchronously);
+    /// <summary>Faults on the first processing failure; remains pending while the machine is healthy.</summary>
+    public global::System.Threading.Tasks.Task StateMachineFailure => __{{GeneratedId}}_Lock_Fault.Task;
+    private readonly global::System.Threading.AsyncLocal<bool> __{{GeneratedId}}_LockHeld = new();
 
     /// <summary>
     /// Readonly property to get the current state the state machine is in.
@@ -69,7 +76,10 @@ public partial class UnitTestStateMachine
     /// <exception cref="global::System.InvalidOperationException">
     /// InitializeStateMachineAsync() can only be called once in the life of a state machine
     /// </exception>
-    public async global::System.Threading.Tasks.Task InitializeStateMachineAsync(global::System.Threading.CancellationToken cancellationToken = default)
+    public global::System.Threading.Tasks.Task InitializeStateMachineAsync(global::System.Threading.CancellationToken cancellationToken = default)
+        => __{{GeneratedId}}_InvokeTriggerAsync(__{{GeneratedId}}_Trigger.__{{GeneratedId}}_Undefined, cancellationToken, initialize: true);
+
+    private async global::System.Threading.Tasks.Task __{{GeneratedId}}_Lock_InitializeCore(global::System.Threading.CancellationToken cancellationToken)
     {
         if (__{{GeneratedId}}_IsInitialized)
         {
@@ -79,21 +89,29 @@ public partial class UnitTestStateMachine
         // Move to initial state 'State1'.
         await __{{GeneratedId}}_EnterStateAsync(UnitTestStateMachine.State.State1, "Initial", cancellationToken);
 
-        __{{GeneratedId}}_IsInitialized = true;
+        lock (__{{GeneratedId}}_Lock) { __{{GeneratedId}}_IsInitialized = true; }
     }
 
-    public async partial global::System.Threading.Tasks.Task Trigger1()
+    public partial global::System.Threading.Tasks.Task Trigger1()
     {
-        __{{GeneratedId}}_AssertIsInitialized();
-
-        await __{{GeneratedId}}_InvokeTriggerAsync(__{{GeneratedId}}_Trigger.Trigger1, default);
+        return __{{GeneratedId}}_InvokeTriggerAsync(__{{GeneratedId}}_Trigger.Trigger1, default);
     }
 
-    public async partial global::System.Threading.Tasks.Task Trigger2()
+    /// <summary>Enqueues the trigger without waiting for execution. Observe StateMachineFailure for processing errors.</summary>
+    public void PostTrigger1()
     {
-        __{{GeneratedId}}_AssertIsInitialized();
+        _ = __{{GeneratedId}}_InvokeTriggerAsync(__{{GeneratedId}}_Trigger.Trigger1, default, post: true);
+    }
 
-        await __{{GeneratedId}}_InvokeTriggerAsync(__{{GeneratedId}}_Trigger.Trigger2, default);
+    public partial global::System.Threading.Tasks.Task Trigger2()
+    {
+        return __{{GeneratedId}}_InvokeTriggerAsync(__{{GeneratedId}}_Trigger.Trigger2, default);
+    }
+
+    /// <summary>Enqueues the trigger without waiting for execution. Observe StateMachineFailure for processing errors.</summary>
+    public void PostTrigger2()
+    {
+        _ = __{{GeneratedId}}_InvokeTriggerAsync(__{{GeneratedId}}_Trigger.Trigger2, default, post: true);
     }
 
     private void __{{GeneratedId}}_AssertIsInitialized()
@@ -104,26 +122,116 @@ public partial class UnitTestStateMachine
         }
     }
 
-    private async global::System.Threading.Tasks.Task __{{GeneratedId}}_InvokeTriggerAsync(__{{GeneratedId}}_Trigger trigger, global::System.Threading.CancellationToken cancellationToken)
+    private global::System.Threading.Tasks.Task __{{GeneratedId}}_InvokeTriggerAsync(__{{GeneratedId}}_Trigger trigger, global::System.Threading.CancellationToken cancellationToken, bool initialize = false, bool post = false, long? generation = null)
     {
-        // Triggers raised from within an action, condition, or state of this state machine are handled immediately, like in a synchronous state machine.
-        if (__{{GeneratedId}}_LockHeld.Value)
+        if (!post && __{{GeneratedId}}_LockHeld.Value)
         {
-            await __{{GeneratedId}}_DispatchTriggerAsync(trigger, cancellationToken);
-            return;
+            throw new global::System.InvalidOperationException("Cannot await a trigger from this machine's action or condition. Use the generated Post trigger method instead.");
         }
+        var completion = new global::System.Threading.Tasks.TaskCompletionSource<bool>(global::System.Threading.Tasks.TaskCreationOptions.RunContinuationsAsynchronously);
+        bool start;
+        lock (__{{GeneratedId}}_Lock)
+        {
+            if (__{{GeneratedId}}_Lock_Failure is not null)
+            {
+                throw new global::System.InvalidOperationException("The state machine has faulted.", __{{GeneratedId}}_Lock_Failure);
+            }
+            if (initialize)
+            {
+                if (__{{GeneratedId}}_Lock_Initializing || __{{GeneratedId}}_IsInitialized)
+                {
+                    throw new global::System.InvalidOperationException("The state machine can only be initialized once.");
+                }
+                cancellationToken.ThrowIfCancellationRequested();
+                __{{GeneratedId}}_Lock_Initializing = true;
+            }
+            else if (!__{{GeneratedId}}_IsInitialized && !(post && (__{{GeneratedId}}_LockHeld.Value || (generation.HasValue && __{{GeneratedId}}_Lock_Initializing))))
+            {
+                throw new global::System.InvalidOperationException("The state machine is not initialized yet.");
+            }
+            __{{GeneratedId}}_Lock_Queue.Enqueue((trigger, cancellationToken, completion, generation));
+            start = !__{{GeneratedId}}_Lock_Processing;
+            __{{GeneratedId}}_Lock_Processing = true;
+        }
+        if (start)
+        {
+            _ = global::System.Threading.Tasks.Task.Run(__{{GeneratedId}}_Lock_DrainAsync);
+        }
+        return post ? global::System.Threading.Tasks.Task.CompletedTask : completion.Task;
+    }
 
-        // All other triggers (including those of timers) are handled one at a time.
-        await __{{GeneratedId}}_Lock.WaitAsync(cancellationToken);
-        __{{GeneratedId}}_LockHeld.Value = true;
-        try
+    private async global::System.Threading.Tasks.Task __{{GeneratedId}}_Lock_DrainAsync()
+    {
+        while (true)
         {
-            await __{{GeneratedId}}_DispatchTriggerAsync(trigger, cancellationToken);
-        }
-        finally
-        {
-            __{{GeneratedId}}_LockHeld.Value = false;
-            __{{GeneratedId}}_Lock.Release();
+            (__{{GeneratedId}}_Trigger Trigger, global::System.Threading.CancellationToken Token, global::System.Threading.Tasks.TaskCompletionSource<bool> Completion, long? Generation) request;
+            lock (__{{GeneratedId}}_Lock)
+            {
+                if (__{{GeneratedId}}_Lock_Queue.Count == 0)
+                {
+                    __{{GeneratedId}}_Lock_Processing = false;
+                    return;
+                }
+                request = __{{GeneratedId}}_Lock_Queue.Dequeue();
+            }
+            if (request.Token.IsCancellationRequested)
+            {
+                if (request.Trigger == __{{GeneratedId}}_Trigger.__{{GeneratedId}}_Undefined)
+                {
+                    lock (__{{GeneratedId}}_Lock) { __{{GeneratedId}}_Lock_Initializing = false; }
+                }
+                request.Completion.TrySetCanceled(request.Token);
+                continue;
+            }
+            if (request.Generation.HasValue && request.Generation.Value != __{{GeneratedId}}_Lock_Generation)
+            {
+                request.Completion.TrySetResult(true);
+                continue;
+            }
+            __{{GeneratedId}}_LockHeld.Value = true;
+            try
+            {
+                if (request.Trigger == __{{GeneratedId}}_Trigger.__{{GeneratedId}}_Undefined)
+                {
+                    await __{{GeneratedId}}_Lock_InitializeCore(request.Token).ConfigureAwait(false);
+                }
+                else
+                {
+                    await __{{GeneratedId}}_DispatchTriggerAsync(request.Trigger, request.Token).ConfigureAwait(false);
+                }
+                request.Completion.TrySetResult(true);
+            }
+            catch (global::System.Exception error)
+            {
+                lock (__{{GeneratedId}}_Lock) { __{{GeneratedId}}_Lock_Failure = error; }
+
+                if (error is global::System.OperationCanceledException && request.Token.IsCancellationRequested)
+                {
+                    request.Completion.TrySetCanceled(request.Token);
+                }
+                else
+                {
+                    request.Completion.TrySetException(error);
+                    _ = request.Completion.Task.Exception;
+                }
+                lock (__{{GeneratedId}}_Lock)
+                {
+                    __{{GeneratedId}}_Lock_Failure = error;
+                    while (__{{GeneratedId}}_Lock_Queue.Count > 0)
+                    {
+                        var pending = __{{GeneratedId}}_Lock_Queue.Dequeue().Completion;
+                        pending.TrySetException(error);
+                        _ = pending.Task.Exception;
+                    }
+                    __{{GeneratedId}}_Lock_Processing = false;
+                }
+                __{{GeneratedId}}_Lock_Fault.TrySetException(error);
+                return;
+            }
+            finally
+            {
+                __{{GeneratedId}}_LockHeld.Value = false;
+            }
         }
     }
 
@@ -142,7 +250,8 @@ public partial class UnitTestStateMachine
     private async global::System.Threading.Tasks.Task __{{GeneratedId}}_EnterStateAsync(UnitTestStateMachine.State state, string reason, global::System.Threading.CancellationToken cancellationToken)
     {
         __{{GeneratedId}}_CurrentState = state;
-        await __{{GeneratedId}}_InvokeTriggerAsync(__{{GeneratedId}}_Trigger.__{{GeneratedId}}_Entry, cancellationToken);
+        __{{GeneratedId}}_Lock_Generation++;
+        await __{{GeneratedId}}_DispatchTriggerAsync(__{{GeneratedId}}_Trigger.__{{GeneratedId}}_Entry, cancellationToken).ConfigureAwait(false);
     }
 
     private async partial global::System.Threading.Tasks.Task State1()

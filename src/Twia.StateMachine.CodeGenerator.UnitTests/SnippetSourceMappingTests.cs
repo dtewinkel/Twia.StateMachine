@@ -1,5 +1,7 @@
+using AwesomeAssertions;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using System;
 using System.Collections.Generic;
@@ -48,6 +50,39 @@ public sealed class SnippetSourceMappingTests
         }
 
         Assert.AreEqual(2, generated.Split("#line default", StringSplitOptions.None).Length - 1);
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void GeneratedControlFlow_AlwaysUsesBraces(bool isAsync)
+    {
+        var source = CreateSource("InternalAfterEvery(\"00:00:01\", \"Run()\", Condition = \"Enabled\")");
+        if (isAsync)
+        {
+            source = source.Replace("[StateMachine]", "[AsyncStateMachine]", StringComparison.Ordinal)
+                .Replace("partial void", "partial global::System.Threading.Tasks.Task", StringComparison.Ordinal);
+        }
+        var (output, generated, diagnostics) = Generate(source, "Machine.cs");
+
+        diagnostics.Should().BeEmpty();
+        output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).Should().BeEmpty();
+        var bodies = CSharpSyntaxTree.ParseText(generated, ParseOptions).GetRoot().DescendantNodes()
+            .Select(node => node switch
+            {
+                IfStatementSyntax statement => statement.Statement,
+                ElseClauseSyntax clause when clause.Statement is not IfStatementSyntax => clause.Statement,
+                ForStatementSyntax statement => statement.Statement,
+                CommonForEachStatementSyntax statement => statement.Statement,
+                WhileStatementSyntax statement => statement.Statement,
+                DoStatementSyntax statement => statement.Statement,
+                LockStatementSyntax statement => statement.Statement,
+                UsingStatementSyntax statement => statement.Statement,
+                FixedStatementSyntax statement => statement.Statement,
+                _ => (StatementSyntax?)null
+            })
+            .Where(body => body is not null).ToArray();
+        bodies.Should().NotBeEmpty().And.AllBeOfType<BlockSyntax>();
     }
 
     [TestMethod]

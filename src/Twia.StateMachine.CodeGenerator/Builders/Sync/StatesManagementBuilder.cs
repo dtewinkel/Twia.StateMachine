@@ -65,9 +65,19 @@ public class StatesManagementBuilder : BuilderBase
         _document.WriteLine($"/// <exception cref=\"{CommonTypeNames.InvalidOperationException}\">");
         _document.WriteLine($"/// {initializeMethodName}() can only be called once in the life of a state machine");
         _document.WriteLine("/// </exception>");
-        _document.WriteLine(isAsync
-            ? $"public async {CommonTypeNames.Task} {initializeMethodName}({CommonTypeNames.CancellationToken} cancellationToken = default)"
-            : $"public {CommonTypeNames.Void} {initializeMethodName}()");
+        if (isAsync && _statesBuilder.HasStates)
+        {
+            _document.WriteLine($"public {CommonTypeNames.Task} {initializeMethodName}({CommonTypeNames.CancellationToken} cancellationToken = default)");
+            _document.WriteLine($"    => {_triggersBuilder.InvokeTriggerMethodName}({_triggersBuilder.TriggerEnumTypeName}.{_triggersBuilder.UndefinedTrigger}, cancellationToken, initialize: true);");
+            _document.WriteLineNoTabs();
+            _document.WriteLine($"private async {CommonTypeNames.Task} {_triggersBuilder.LockFieldName}_InitializeCore({CommonTypeNames.CancellationToken} cancellationToken)");
+        }
+        else
+        {
+            _document.WriteLine(isAsync
+                ? $"public async {CommonTypeNames.Task} {initializeMethodName}({CommonTypeNames.CancellationToken} cancellationToken = default)"
+                : $"public {CommonTypeNames.Void} {initializeMethodName}()");
+        }
         _document.WriteLineBlockOpen();
         _document.WriteLine($"if ({_isInitializedFieldName})");
         _document.WriteLineBlockOpen();
@@ -87,7 +97,14 @@ public class StatesManagementBuilder : BuilderBase
         }
 
         _document.WriteLineNoTabs();
-        _document.WriteLine($"{_isInitializedFieldName} = true;");
+        if (isAsync && _statesBuilder.HasStates)
+        {
+            _document.WriteLine($"lock ({_triggersBuilder.LockFieldName}) {{ {_isInitializedFieldName} = true; }}");
+        }
+        else
+        {
+            _document.WriteLine($"{_isInitializedFieldName} = true;");
+        }
         _document.WriteLineBlockClose();
 
     }
@@ -125,7 +142,15 @@ public class StatesManagementBuilder : BuilderBase
         _afterTransitionsBuilder.AddClearTimers();
         _observableBuilder.AddObserveStateChange(stateParameterName, reasonParameterName);
         _document.WriteLine($"{_statesBuilder.StateFieldName} = {stateParameterName};");
-        _triggersBuilder.AddInvokeTrigger($"{_triggersBuilder.TriggerEnumTypeName}.{_triggersBuilder.EntryTriggerName}", cancellationTokenName);
+        if (_classCommonBuilder.IsAsync)
+        {
+            _document.WriteLine($"{_triggersBuilder.LockFieldName}_Generation++;");
+            _document.WriteLine($"await {_triggersBuilder.DispatchTriggerMethodName}({_triggersBuilder.TriggerEnumTypeName}.{_triggersBuilder.EntryTriggerName}, {cancellationTokenName}).ConfigureAwait(false);");
+        }
+        else
+        {
+            _triggersBuilder.AddInvokeTrigger($"{_triggersBuilder.TriggerEnumTypeName}.{_triggersBuilder.EntryTriggerName}", cancellationTokenName);
+        }
         _document.WriteLineBlockClose();
     }
 
@@ -133,7 +158,7 @@ public class StatesManagementBuilder : BuilderBase
     {
         if (_classCommonBuilder.IsAsync)
         {
-            AddAsyncLockingInvokeTriggerMethod();
+            AddAsyncQueuedInvokeTriggerMethod();
             _document.WriteLineNoTabs();
             _document.WriteLine($"private async {CommonTypeNames.Task} {_triggersBuilder.DispatchTriggerMethodName}({_triggersBuilder.TriggerEnumTypeName} trigger, {CommonTypeNames.CancellationToken} cancellationToken)");
         }
@@ -186,34 +211,144 @@ public class StatesManagementBuilder : BuilderBase
         _document.WriteLineBlockClose();
     }
 
-    private void AddAsyncLockingInvokeTriggerMethod()
+    private void AddAsyncQueuedInvokeTriggerMethod()
     {
-        var lockField = _triggersBuilder.LockFieldName;
-        var lockHeldField = _triggersBuilder.LockHeldFieldName;
-        var dispatch = _triggersBuilder.DispatchTriggerMethodName;
+        var gate = _triggersBuilder.LockFieldName;
+        var context = _triggersBuilder.LockHeldFieldName;
+        var clearTimers = _afterTransitionsBuilder.IsEnabled ? $"{gate}_ClearTimers();" : "";
+        var code = $$"""
+            private {{CommonTypeNames.Task}} {{_triggersBuilder.InvokeTriggerMethodName}}({{_triggersBuilder.TriggerEnumTypeName}} trigger, {{CommonTypeNames.CancellationToken}} cancellationToken, {{CommonTypeNames.Bool}} initialize = false, {{CommonTypeNames.Bool}} post = false, {{CommonTypeNames.Long}}? generation = null)
+            {
+                if (!post && {{context}}.Value)
+                {
+                    throw new {{CommonTypeNames.InvalidOperationException}}("Cannot await a trigger from this machine's action or condition. Use the generated Post trigger method instead.");
+                }
+                var completion = new {{CommonTypeNames.TaskCompletionSource}}<{{CommonTypeNames.Bool}}>({{CommonTypeNames.TaskCreationOptions}}.RunContinuationsAsynchronously);
+                {{CommonTypeNames.Bool}} start;
+                lock ({{gate}})
+                {
+                    if ({{gate}}_Failure is not null)
+                    {
+                        throw new {{CommonTypeNames.InvalidOperationException}}("The state machine has faulted.", {{gate}}_Failure);
+                    }
+                    if (initialize)
+                    {
+                        if ({{gate}}_Initializing || {{_isInitializedFieldName}})
+                        {
+                            throw new {{CommonTypeNames.InvalidOperationException}}("The state machine can only be initialized once.");
+                        }
+                        cancellationToken.ThrowIfCancellationRequested();
+                        {{gate}}_Initializing = true;
+                    }
+                    else if (!{{_isInitializedFieldName}} && !(post && ({{context}}.Value || (generation.HasValue && {{gate}}_Initializing))))
+                    {
+                        throw new {{CommonTypeNames.InvalidOperationException}}("The state machine is not initialized yet.");
+                    }
+                    {{gate}}_Queue.Enqueue((trigger, cancellationToken, completion, generation));
+                    start = !{{gate}}_Processing;
+                    {{gate}}_Processing = true;
+                }
+                if (start)
+                {
+                    _ = {{CommonTypeNames.Task}}.Run({{gate}}_DrainAsync);
+                }
+                return post ? {{CommonTypeNames.Task}}.CompletedTask : completion.Task;
+            }
 
-        _document.WriteLine($"private async {CommonTypeNames.Task} {_triggersBuilder.InvokeTriggerMethodName}({_triggersBuilder.TriggerEnumTypeName} trigger, {CommonTypeNames.CancellationToken} cancellationToken)");
-        _document.WriteLineBlockOpen();
-        _document.WriteLine("// Triggers raised from within an action, condition, or state of this state machine are handled immediately, like in a synchronous state machine.");
-        _document.WriteLine($"if ({lockHeldField}.Value)");
-        _document.WriteLineBlockOpen();
-        _document.WriteLine($"await {dispatch}(trigger, cancellationToken);");
-        _document.WriteLine("return;");
-        _document.WriteLineBlockClose();
-        _document.WriteLineNoTabs();
-        _document.WriteLine("// All other triggers (including those of timers) are handled one at a time.");
-        _document.WriteLine($"await {lockField}.WaitAsync(cancellationToken);");
-        _document.WriteLine($"{lockHeldField}.Value = true;");
-        _document.WriteLine("try");
-        _document.WriteLineBlockOpen();
-        _document.WriteLine($"await {dispatch}(trigger, cancellationToken);");
-        _document.WriteLineBlockClose();
-        _document.WriteLine("finally");
-        _document.WriteLineBlockOpen();
-        _document.WriteLine($"{lockHeldField}.Value = false;");
-        _document.WriteLine($"{lockField}.Release();");
-        _document.WriteLineBlockClose();
-        _document.WriteLineBlockClose();
+            private async {{CommonTypeNames.Task}} {{gate}}_DrainAsync()
+            {
+                while (true)
+                {
+                    ({{_triggersBuilder.TriggerEnumTypeName}} Trigger, {{CommonTypeNames.CancellationToken}} Token, {{CommonTypeNames.TaskCompletionSource}}<{{CommonTypeNames.Bool}}> Completion, {{CommonTypeNames.Long}}? Generation) request;
+                    lock ({{gate}})
+                    {
+                        if ({{gate}}_Queue.Count == 0)
+                        {
+                            {{gate}}_Processing = false;
+                            return;
+                        }
+                        request = {{gate}}_Queue.Dequeue();
+                    }
+                    if (request.Token.IsCancellationRequested)
+                    {
+                        if (request.Trigger == {{_triggersBuilder.TriggerEnumTypeName}}.{{_triggersBuilder.UndefinedTrigger}})
+                        {
+                            lock ({{gate}}) { {{gate}}_Initializing = false; }
+                        }
+                        request.Completion.TrySetCanceled(request.Token);
+                        continue;
+                    }
+                    if (request.Generation.HasValue && request.Generation.Value != {{gate}}_Generation)
+                    {
+                        request.Completion.TrySetResult(true);
+                        continue;
+                    }
+                    {{context}}.Value = true;
+                    try
+                    {
+                        if (request.Trigger == {{_triggersBuilder.TriggerEnumTypeName}}.{{_triggersBuilder.UndefinedTrigger}})
+                        {
+                            await {{gate}}_InitializeCore(request.Token).ConfigureAwait(false);
+                        }
+                        else
+                        {
+                            await {{_triggersBuilder.DispatchTriggerMethodName}}(request.Trigger, request.Token).ConfigureAwait(false);
+                        }
+                        request.Completion.TrySetResult(true);
+                    }
+                    catch ({{CommonTypeNames.Exception}} error)
+                    {
+                        lock ({{gate}}) { {{gate}}_Failure = error; }
+                        {{clearTimers}}
+                        if (error is {{CommonTypeNames.OperationCanceledException}} && request.Token.IsCancellationRequested)
+                        {
+                            request.Completion.TrySetCanceled(request.Token);
+                        }
+                        else
+                        {
+                            request.Completion.TrySetException(error);
+                            _ = request.Completion.Task.Exception;
+                        }
+                        lock ({{gate}})
+                        {
+                            {{gate}}_Failure = error;
+                            while ({{gate}}_Queue.Count > 0)
+                            {
+                                var pending = {{gate}}_Queue.Dequeue().Completion;
+                                pending.TrySetException(error);
+                                _ = pending.Task.Exception;
+                            }
+                            {{gate}}_Processing = false;
+                        }
+                        {{gate}}_Fault.TrySetException(error);
+                        return;
+                    }
+                    finally
+                    {
+                        {{context}}.Value = false;
+                    }
+                }
+            }
+            """;
+        foreach (var line in code.Split('\n'))
+        {
+            if (string.IsNullOrWhiteSpace(line))
+            {
+                _document.WriteLineNoTabs();
+            }
+            else
+            {
+                _document.WriteLine(line.TrimEnd('\r'));
+            }
+        }
+        if (_afterTransitionsBuilder.IsEnabled)
+        {
+            _document.WriteLineNoTabs();
+            _document.WriteLine($"private {CommonTypeNames.Void} {gate}_ClearTimers()");
+            _document.WriteLineBlockOpen();
+            _afterTransitionsBuilder.AddClearTimers();
+            _document.WriteLineBlockClose();
+        }
     }
 
     private void AddAssertIsInitialized()

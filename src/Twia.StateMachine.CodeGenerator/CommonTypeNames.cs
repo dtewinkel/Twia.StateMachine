@@ -10,6 +10,8 @@ public class CommonTypeNames
 
     public const string Object = "object";
 
+    public const string Long = "long";
+
     public const string Task = "global::System.Threading.Tasks.Task";
 
     public const string ValueTaskPrefix = "global::System.Threading.Tasks.ValueTask";
@@ -17,6 +19,16 @@ public class CommonTypeNames
     public const string CancellationToken = "global::System.Threading.CancellationToken";
 
     public const string SemaphoreSlim = "global::System.Threading.SemaphoreSlim";
+
+    public const string Queue = "global::System.Collections.Generic.Queue";
+
+    public const string TaskCompletionSource = "global::System.Threading.Tasks.TaskCompletionSource";
+
+    public const string TaskCreationOptions = "global::System.Threading.Tasks.TaskCreationOptions";
+
+    public const string Exception = "global::System.Exception";
+
+    public const string OperationCanceledException = "global::System.OperationCanceledException";
 
     public const string AsyncLocal = "global::System.Threading.AsyncLocal";
 

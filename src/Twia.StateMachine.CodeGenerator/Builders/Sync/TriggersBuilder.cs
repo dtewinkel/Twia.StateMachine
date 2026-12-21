@@ -48,12 +48,12 @@ public class TriggersBuilder : BuilderBase, ITriggersProvider
     public string DispatchTriggerMethodName { get; }
 
     /// <summary>
-    /// Async state machines only: field with the semaphore that serializes the handling of triggers.
+    /// Async state machines only: field with the short queue synchronization lock.
     /// </summary>
     public string LockFieldName { get; }
 
     /// <summary>
-    /// Async state machines only: field that tells if the current asynchronous flow already holds the lock, to allow triggers from actions.
+    /// Async state machines only: dispatch context marker used to reject nested completion waits.
     /// </summary>
     public string LockHeldFieldName { get; }
 
@@ -71,9 +71,16 @@ public class TriggersBuilder : BuilderBase, ITriggersProvider
             if (_classCommonBuilder.IsAsync)
             {
                 _document.WriteLineNoTabs();
-                _document.WriteLine($"private readonly {CommonTypeNames.SemaphoreSlim} {LockFieldName} = new {CommonTypeNames.SemaphoreSlim}(1, 1);");
-                _document.WriteLineNoTabs();
-                _document.WriteLine($"private readonly {CommonTypeNames.AsyncLocal}<{CommonTypeNames.Bool}> {LockHeldFieldName} = new {CommonTypeNames.AsyncLocal}<{CommonTypeNames.Bool}>();");
+                _document.WriteLine($"private readonly {CommonTypeNames.Object} {LockFieldName} = new();");
+                _document.WriteLine($"private readonly {CommonTypeNames.Queue}<({TriggerEnumTypeName} Trigger, {CommonTypeNames.CancellationToken} Token, {CommonTypeNames.TaskCompletionSource}<{CommonTypeNames.Bool}> Completion, {CommonTypeNames.Long}? Generation)> {LockFieldName}_Queue = new();");
+                _document.WriteLine($"private {CommonTypeNames.Bool} {LockFieldName}_Processing;");
+                _document.WriteLine($"private {CommonTypeNames.Bool} {LockFieldName}_Initializing;");
+                _document.WriteLine($"private {CommonTypeNames.Long} {LockFieldName}_Generation;");
+                _document.WriteLine($"private {CommonTypeNames.Exception}? {LockFieldName}_Failure;");
+                _document.WriteLine($"private readonly {CommonTypeNames.TaskCompletionSource}<{CommonTypeNames.Bool}> {LockFieldName}_Fault = new({CommonTypeNames.TaskCreationOptions}.RunContinuationsAsynchronously);");
+                _document.WriteLine("/// <summary>Faults on the first processing failure; remains pending while the machine is healthy.</summary>");
+                _document.WriteLine($"public {CommonTypeNames.Task} StateMachineFailure => {LockFieldName}_Fault.Task;");
+                _document.WriteLine($"private readonly {CommonTypeNames.AsyncLocal}<{CommonTypeNames.Bool}> {LockHeldFieldName} = new();");
             }
 
             return true;
@@ -116,13 +123,24 @@ public class TriggersBuilder : BuilderBase, ITriggersProvider
                 }
 
                 var isAsync = _classCommonBuilder.IsAsync;
-                var modifiers = isAsync ? trigger.AsyncModifiers : trigger.Modifiers;
+                var returnsCompletion = isAsync && _hasStates && trigger.IsTaskReturnType;
+                var modifiers = isAsync && !returnsCompletion ? trigger.AsyncModifiers : trigger.Modifiers;
                 _document.WriteLine($"{modifiers} {trigger.ReturnType} {trigger.Name}({parameters})");
                 _document.WriteLineBlockOpen();
                 if (_hasStates)
                 {
-                    _classCommonBuilder.AddAssertIsInitialized();
-                    AddInvokeTrigger($"{TriggerEnumTypeName}.{trigger.Name}", trigger.CancellationTokenParameterName ?? "default");
+                    if (!isAsync)
+                    {
+                        _classCommonBuilder.AddAssertIsInitialized();
+                    }
+                    if (returnsCompletion)
+                    {
+                        _document.WriteLine($"return {InvokeTriggerMethodName}({TriggerEnumTypeName}.{trigger.Name}, {trigger.CancellationTokenParameterName ?? "default"});");
+                    }
+                    else
+                    {
+                        AddInvokeTrigger($"{TriggerEnumTypeName}.{trigger.Name}", trigger.CancellationTokenParameterName ?? "default");
+                    }
                 }
 
                 if (!isAsync && trigger.ReturnType != CommonTypeNames.Void)
@@ -131,6 +149,20 @@ public class TriggersBuilder : BuilderBase, ITriggersProvider
                 }
 
                 _document.WriteLineBlockClose();
+                if (isAsync && _hasStates && trigger.IsTaskReturnType && (!trigger.HasParameters || trigger.CancellationTokenParameterName is not null))
+                {
+                    var postParameters = trigger.HasParameters ? $"{parameters} = default" : parameters;
+                    _document.WriteLineNoTabs();
+                    _document.WriteLine("/// <summary>Enqueues the trigger without waiting for execution. Observe StateMachineFailure for processing errors.</summary>");
+                    if (trigger.CancellationTokenParameterName is not null)
+                    {
+                        _document.WriteLine($"/// <param name=\"{trigger.CancellationTokenParameterName}\">Token for cooperative cancellation.</param>");
+                    }
+                    _document.WriteLine($"public {CommonTypeNames.Void} Post{trigger.Name}({postParameters})");
+                    _document.WriteLineBlockOpen();
+                    _document.WriteLine($"_ = {InvokeTriggerMethodName}({TriggerEnumTypeName}.{trigger.Name}, {trigger.CancellationTokenParameterName ?? "default"}, post: true);");
+                    _document.WriteLineBlockClose();
+                }
             }
         }
 

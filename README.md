@@ -309,7 +309,11 @@ Mark the class with `[AsyncStateMachine]` instead of `[StateMachine]`. It has th
 - Trigger and state methods must be `partial` and return `Task` (`ValueTask` is not supported, SMG0014; other return types give SMG0013). They may have no parameters or a single `CancellationToken` (SMG0015).
 - Conditions and actions may be sync or async. Expressions returning `Task`/`Task<T>` are awaited, and expressions containing `await` are supported. Using async snippets in a `[StateMachine]` gives SMG0016.
 - Call `await InitializeStateMachineAsync()` before use.
-- Trigger invocations, including timers, are serialized with a `SemaphoreSlim`. Triggers raised from within actions or states run directly, so they do not deadlock.
+- Trigger invocations are queued in FIFO enqueue order and processed by one worker per instance. Each returned `Task` completes when that trigger's processing finishes, including entry/exit actions; later triggers do not delay its completion. Processing runs on the thread pool, not the caller's synchronization context.
+- For each trigger `Go(...)`, a non-waiting `PostGo(...)` method is generated. Use posting inside actions, conditions, and event handlers. Awaiting a trigger from the machine's dispatch context is rejected because it would deadlock. Posting returns after enqueueing, not after execution.
+- Initialization uses the same queue. Public triggers are rejected until initialization completes. Entry/exit actions and triggerless transitions remain part of the current request. Obsolete timer requests are ignored after the originating state has been left.
+- Cancellation before dispatch skips that request. Cancellation during dispatch is cooperative; processing must finish before another request starts. A processing exception or cancellation during execution faults the machine, fails pending requests, and rejects new requests because partial action effects cannot safely be rolled back.
+- Observe the generated `StateMachineFailure` task to receive the first processing failure, including failures of posted and timer triggers. This task remains pending while the machine is healthy. Queueing is unbounded; producers must avoid generating triggers faster than they can be processed. Concurrent state reads are not a transactional snapshot of the queue.
 
 ## Generated methods, types, and properties
 

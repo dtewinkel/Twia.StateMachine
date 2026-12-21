@@ -63,17 +63,23 @@ public class AfterTransitionsBuilder : BuilderBase, ITriggersProvider
 
         _document.WriteLine($"private {CommonTypeNames.Void} {_startTimerMethodName}({CommonTypeNames.TimeSpan} delay, {CommonTypeNames.TimeSpan} period, {_triggersBuilder.TriggerEnumTypeName} trigger)");
         _document.Indent++;
-        _document.WriteLine($"=> {_timersBackingFieldName}.Add(new {CommonTypeNames.Timer}({timerCallback}, trigger, delay, period));");
+        var timerState = _classCommonBuilder.IsAsync ? $"(trigger, {_triggersBuilder.LockFieldName}_Generation)" : "trigger";
+        _document.WriteLine($"=> {_timersBackingFieldName}.Add(new {CommonTypeNames.Timer}({timerCallback}, {timerState}, delay, period));");
         _document.Indent--;
         _document.WriteLineNoTabs();
         if (_classCommonBuilder.IsAsync)
         {
-            // A timer callback has no caller to report to, so an exception ends up on the thread pool, just like the synchronous version.
-            _document.WriteLine($"private async {CommonTypeNames.Void} {timerCallback}({CommonTypeNames.Object}? trigger)");
+            _document.WriteLine($"private {CommonTypeNames.Void} {timerCallback}({CommonTypeNames.Object}? state)");
             _document.WriteLineBlockOpen();
-            _document.WriteLine("// The timer was started by a flow that may hold the lock, but this callback is a new flow.");
-            _document.WriteLine($"{_triggersBuilder.LockHeldFieldName}.Value = false;");
-            _triggersBuilder.AddInvokeTrigger($"({_triggersBuilder.TriggerEnumTypeName})trigger!");
+            _document.WriteLine($"var request = (({_triggersBuilder.TriggerEnumTypeName} Trigger, {CommonTypeNames.Long} Generation))state!;");
+            _document.WriteLine($"lock ({_triggersBuilder.LockFieldName})");
+            _document.WriteLineBlockOpen();
+            _document.WriteLine($"if ({_triggersBuilder.LockFieldName}_Failure is not null)");
+            _document.WriteLineBlockOpen();
+            _document.WriteLine("return;");
+            _document.WriteLineBlockClose();
+            _document.WriteLine($"_ = {_triggersBuilder.InvokeTriggerMethodName}(request.Trigger, default, post: true, generation: request.Generation);");
+            _document.WriteLineBlockClose();
             _document.WriteLineBlockClose();
             return true;
         }
