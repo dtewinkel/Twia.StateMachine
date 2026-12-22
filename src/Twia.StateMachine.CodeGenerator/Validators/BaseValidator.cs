@@ -27,7 +27,7 @@ public class BaseValidator
 
     protected virtual void StateNamesAreCorrect(SourceProductionContext context, StateMachineDeclaration declaration)
     {
-        var states = declaration.Methods.Where(method => method.IsState).ToList();
+        var states = declaration.Methods.Where(method => method.IsState);
         var stateNames = states.Select(method => method.Name).ToArray();
 
         foreach (var state in states)

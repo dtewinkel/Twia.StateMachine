@@ -26,7 +26,12 @@ public static class StateMachineSourceBuilder
             var triggersBuilder = new TriggersBuilder(document, triggerMethodsProvider, classCommonBuilder, statesBuilder);
             var afterTransitionsBuilder = new AfterTransitionsBuilder(document, declaration, classCommonBuilder, statesBuilder, triggersBuilder);
 
-            var triggerProviders = new List<ITriggersProvider> { triggerMethodsProvider, triggersBuilder, afterTransitionsBuilder }
+            var triggerProviders = new List<ITriggersProvider>
+            {
+                triggerMethodsProvider,
+                triggersBuilder,
+                afterTransitionsBuilder
+            }
                 .Where(provider => provider.IsEnabled)
                 .ToList();
 
@@ -36,7 +41,12 @@ public static class StateMachineSourceBuilder
 
             var builders = new List<BuilderBase>
             {
-                statesBuilder, statesManagementBuilder, triggersBuilder, triggersEnumBuilder, afterTransitionsBuilder, observableBuilder
+                statesBuilder,
+                statesManagementBuilder,
+                triggersBuilder,
+                triggersEnumBuilder,
+                afterTransitionsBuilder,
+                observableBuilder
             }
                 .Where(builder => builder.IsEnabled)
                 .ToList();
@@ -65,7 +75,7 @@ public static class StateMachineSourceBuilder
         }
     }
 
-    private static bool GenerateAll(List<BuilderBase> builders, CSharpDocumentWriter document, bool codeAdded, Func<BuilderBase, bool> builderAction)
+    private static bool GenerateAll(IEnumerable<BuilderBase> builders, CSharpDocumentWriter document, bool codeAdded, Func<BuilderBase, bool> builderAction)
     {
         foreach (var sourceBuilder in builders.Where(sourceBuilder => sourceBuilder.IsEnabled))
         {

@@ -23,11 +23,11 @@ public sealed class StateMachineIncrementalCodeGeneratorTests
         _verifier.AddAdditionalFileReferences("Twia.StateMachine.dll");
     }
 
-    private static readonly string _unitTestFilesDir = Path.Combine("TestFiles");
+    private const string UnitTestFilesDirectory = "TestFiles";
 
     public static IEnumerable<object[]> InitialStateTestCases()
     {
-        var dir = Path.Combine(AppContext.BaseDirectory, _unitTestFilesDir);
+        var dir = Path.Combine(AppContext.BaseDirectory, UnitTestFilesDirectory);
         if (!Directory.Exists(dir))
         {
             yield break;
@@ -46,8 +46,8 @@ public sealed class StateMachineIncrementalCodeGeneratorTests
     public static string InitialStateDisplayName(MethodInfo _, object[] data)
     {
         var relativeFileName = (string)data[0];
-        var path = Path.Combine(AppContext.BaseDirectory, _unitTestFilesDir, relativeFileName);
-        var subDir = Path.GetDirectoryName(relativeFileName)?.Replace($"{Path.DirectorySeparatorChar}", " - ") ?? string.Empty;
+        var path = Path.Combine(AppContext.BaseDirectory, UnitTestFilesDirectory, relativeFileName);
+        var subDir = Path.GetDirectoryName(relativeFileName)?.Replace(Path.DirectorySeparatorChar.ToString(), " - ", StringComparison.Ordinal) ?? string.Empty;
         var name = Path.GetFileNameWithoutExtension(relativeFileName);
         if (File.Exists(path))
         {
@@ -74,13 +74,13 @@ public sealed class StateMachineIncrementalCodeGeneratorTests
 
     private enum OutputType
     {
-        None = 1,
+        None,
         Source
     }
 
     private static TestFileInfo? ParseTestSource(string relativeFileName, bool failOnError)
     {
-        var path = Path.Combine(AppContext.BaseDirectory, _unitTestFilesDir, relativeFileName);
+        var path = Path.Combine(AppContext.BaseDirectory, UnitTestFilesDirectory, relativeFileName);
 
         var codeWithFrontMatter = File.ReadAllText(path);
         var frontmatter = Frontmatter.ExtractFrontmatter(codeWithFrontMatter);
@@ -147,7 +147,7 @@ public sealed class StateMachineIncrementalCodeGeneratorTests
                     continue;
                 }
 
-                var parts = diagnosticString.Split(',').Select(p => p.Trim()).ToArray();
+                var parts = diagnosticString.Split(',', StringSplitOptions.TrimEntries);
                 if (parts.Length < 3)
                 {
                     diagnostics.Add(DiagnosticResult
@@ -204,6 +204,6 @@ public sealed class StateMachineIncrementalCodeGeneratorTests
         Console.WriteLine($"Output in file: {outputFile}");
         Console.WriteLine();
 #endif
-        return new TestFileInfo(name, code, outputFile, [.. diagnostics], [.. generatedSources]);
+        return new TestFileInfo(name, code, outputFile, diagnostics, generatedSources);
     }
 }

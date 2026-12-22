@@ -8,7 +8,7 @@ public static class ToTimeSpanParserExtensions
 {
     public static bool TryParsePeriod(this string? periodString, [NotNullWhen(true)] out TimeSpan? timeSpan)
     {
-        if(string.IsNullOrWhiteSpace(periodString))
+        if (string.IsNullOrWhiteSpace(periodString))
         {
             timeSpan = null;
             return false;

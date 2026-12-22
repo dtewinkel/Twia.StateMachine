@@ -45,7 +45,7 @@ public class ObservableBuilder : BuilderBase
     {
         if (IsEnabled)
         {
-            if(addLine)
+            if (addLine)
             {
                 _document.WriteLineNoTabs();
             }

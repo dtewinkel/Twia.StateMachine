@@ -55,7 +55,7 @@ public class CSharpDocumentWriter(int capacity = 10000)
         var position = 1;
         foreach (var member in members)
         {
-            if(summaryTemplate != null)
+            if (summaryTemplate is not null)
             {
                 WriteLine($"/// <summary>{string.Format(summaryTemplate, member)}</summary>");
             }
