@@ -36,7 +36,7 @@ public sealed class StateMachineIncrementalCodeGeneratorTests
         foreach (var file in Directory.EnumerateFiles(dir, "*.cs", SearchOption.AllDirectories)
             .Where(f => !f.EndsWith(".e.cs", StringComparison.OrdinalIgnoreCase) 
                            && !f.EndsWith(".g.cs", StringComparison.OrdinalIgnoreCase))
-            .OrderBy(f => f))
+            .OrderBy(f => f, StringComparer.Ordinal))
         {
             var relative = Path.GetRelativePath(dir, file);
             yield return [relative];
@@ -174,25 +174,36 @@ public sealed class StateMachineIncrementalCodeGeneratorTests
         }
 
         List<(string, string)> generatedSources = [];
-        if (output == OutputType.Source)
+        switch (output)
         {
-            var expectedPath = Path.ChangeExtension(path, ".e.cs");
-            if (!File.Exists(expectedPath))
-            {
-                if (failOnError)
+            case OutputType.Source:
+                var expectedPath = Path.ChangeExtension(path, ".e.cs");
+                if (!File.Exists(expectedPath))
                 {
-                    Assert.Fail($"Expected generated source file '{Path.GetFileName(expectedPath)}' is missing for test '{relativeFileName}'.");
-                }
-                return null;
-            }
+                    if (failOnError)
+                    {
+                        Assert.Fail(
+                            $"Expected generated source file '{Path.GetFileName(expectedPath)}' is missing for test '{relativeFileName}'.");
+                    }
 
-            var expectedCode = File.ReadAllText(expectedPath);
-            generatedSources.Add(("*UnitTestStateMachine*", expectedCode));
+                    return null;
+                }
+                var expectedCode = File.ReadAllText(expectedPath);
+                generatedSources.Add(("*UnitTestStateMachine*", expectedCode));
+                break;
+
+            case OutputType.None:
+                break;
+
+            default:
+                throw new InvalidOperationException($"Unexpected output type: {output}");
         }
 
         var outputFile = Path.ChangeExtension(path, ".g.cs");
+#if DEBUG
         Console.WriteLine($"Output in file: {outputFile}");
         Console.WriteLine();
+#endif
         return new TestFileInfo(name, code, outputFile, [.. diagnostics], [.. generatedSources]);
     }
 }

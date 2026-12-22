@@ -1,0 +1,30 @@
+<Solution>
+  <Configurations>
+    <BuildType Name="Debug" />
+    <BuildType Name="Release" />
+    <BuildType Name="Snapshots" />
+  </Configurations>
+  <Folder Name="/.github/">
+    <File Path=".github/copilot-instructions.md" />
+  </Folder>
+  <Folder Name="/.github/workflows/">
+    <File Path=".github/workflows/dotnet.yml" />
+  </Folder>
+  <Folder Name="/scripts/">
+    <File Path="scripts/New-ExpectedResult.ps1" />
+  </Folder>
+  <Folder Name="/Solution Items/">
+    <File Path="README.md" />
+    <File Path=".gitignore" />
+    <File Path="gitversion.yaml" />
+    <File Path="LICENSE.md" />
+    <File Path="global.json" />
+  </Folder>
+  <Project Path="src/Twia.StateMachine.CodeGenerator.UnitTests/Twia.StateMachine.CodeGenerator.UnitTests.csproj" />
+  <Project Path="src/Twia.StateMachine.CodeGenerator/Twia.StateMachine.CodeGenerator.csproj" />
+  <Project Path="src/Twia.StateMachine.Example/Twia.StateMachine.Example.csproj" />
+  <Project Path="src/Twia.StateMachine.IntegrationTests/Twia.StateMachine.IntegrationTests.csproj" />
+  <Project Path="src/Twia.StateMachine/Twia.StateMachine.csproj">
+    <BuildDependency Project="src/Twia.StateMachine.CodeGenerator/Twia.StateMachine.CodeGenerator.csproj" />
+  </Project>
+</Solution>
