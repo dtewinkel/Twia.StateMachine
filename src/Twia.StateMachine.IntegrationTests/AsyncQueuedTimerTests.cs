@@ -47,13 +47,13 @@ public class AsyncQueuedTimerTests
         {
             var reenter = machine.Reenter();
             await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
-            InvokeTimer(machine, 1);
+            InvokeTimer(machine, "_ReadyAfter1", 1);
             release.SetResult(true);
             await reenter.WaitAsync(TimeSpan.FromSeconds(10));
             await machine.Barrier().WaitAsync(TimeSpan.FromSeconds(10));
             machine.Ticks.Should().Be(0);
 
-            InvokeTimer(machine, 2);
+            InvokeTimer(machine, "_ReadyAfter1", 2);
             await machine.Barrier().WaitAsync(TimeSpan.FromSeconds(10));
             machine.Ticks.Should().Be(1);
         }
@@ -81,7 +81,7 @@ public class AsyncQueuedTimerTests
     }
 
     // Invoke the timer callback deterministically rather than relying on wall-clock timer races.
-    private static void InvokeTimer(AsyncQueuedTimerMachine machine, long generation)
+    internal static void InvokeTimer(object machine, string triggerSuffix, long generation)
     {
         var type = machine.GetType();
         var callback = type.GetMethods(BindingFlags.NonPublic | BindingFlags.Instance)
@@ -89,7 +89,7 @@ public class AsyncQueuedTimerTests
         var triggerType = type.GetNestedTypes(BindingFlags.NonPublic)
             .Single(nested => nested.Name.EndsWith("_Trigger", StringComparison.Ordinal));
         var trigger = Enum.GetValues(triggerType).Cast<object>()
-            .Single(value => value.ToString()!.EndsWith("_ReadyAfter1", StringComparison.Ordinal));
+            .Single(value => value.ToString()!.EndsWith(triggerSuffix, StringComparison.Ordinal));
         var tupleType = typeof(ValueTuple<,>).MakeGenericType(triggerType, typeof(long));
         var state = Activator.CreateInstance(tupleType, trigger, generation);
         callback.Invoke(machine, [state]);

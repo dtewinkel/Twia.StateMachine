@@ -150,6 +150,15 @@ public static class StateMachineGeneratorDiagnostics
         true,
         "Actions and conditions that return a task or contain an await can only be used in a state machine marked with AsyncStateMachineAttribute.");
 
+    private static readonly DiagnosticDescriptor _asyncCallIsNotAwaitedDescriptor = new(
+        "SMG0017",
+        "Asynchronous call in action is not awaited",
+        "An action of the state '{0}' does not await '{1}'; add 'await', or assign the result to a discard ('_ = ...') when this is intended",
+        "Generator",
+        DiagnosticSeverity.Warning,
+        true,
+        "Only an action that is a single expression is awaited automatically. In an action with multiple statements each asynchronous call must be awaited explicitly.");
+
     public static Diagnostic ClassMustBePartialDiagnostics(ClassDeclarationSyntax declaration)
     {
         return Diagnostic.Create(_classMustBePartialDescriptor, declaration.Identifier.GetLocation(), declaration.Identifier.ToString());
@@ -223,6 +232,11 @@ public static class StateMachineGeneratorDiagnostics
     public static Diagnostic MethodMustHaveNoParametersOrCancellationToken(MethodDeclarationSyntax declarationMethodNode)
     {
         return Diagnostic.Create(_methodMustHaveNoParametersOrCancellationTokenDescriptor, declarationMethodNode.Identifier.GetLocation(), declarationMethodNode.Identifier.ToString());
+    }
+
+    public static Diagnostic AsyncCallIsNotAwaited(MethodDeclarationSyntax declarationMethodNode, string calls)
+    {
+        return Diagnostic.Create(_asyncCallIsNotAwaitedDescriptor, declarationMethodNode.Identifier.GetLocation(), declarationMethodNode.Identifier.ToString(), calls);
     }
 
     public static Diagnostic AsyncSnippetInSyncStateMachine(MethodDeclarationSyntax declarationMethodNode)

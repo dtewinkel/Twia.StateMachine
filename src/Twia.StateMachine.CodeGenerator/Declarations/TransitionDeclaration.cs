@@ -26,10 +26,16 @@ public abstract partial record TransitionDeclaration
 
     public SnippetKind ActionKind { get; private set; }
 
+    /// <summary>
+    /// The async calls in the action that the generated code does not await, or null when there are none.
+    /// </summary>
+    public string? UnawaitedActionCalls { get; private set; }
+
     public void SetSnippetKinds(SemanticModel semanticModel, int position)
     {
-        ConditionKind = SnippetAnalyzer.Analyze(Condition, semanticModel, position);
-        ActionKind = SnippetAnalyzer.Analyze(Action, semanticModel, position);
+        ConditionKind = SnippetAnalyzer.AnalyzeCondition(Condition, semanticModel, position);
+        ActionKind = SnippetAnalyzer.AnalyzeAction(Action, semanticModel, position);
+        UnawaitedActionCalls = SnippetAnalyzer.FindUnawaitedCalls(Action, ActionKind, semanticModel, position);
     }
 
     public void SetSourceLocations(AttributeData attributeData)

@@ -72,7 +72,7 @@ public class TriggersBuilder : BuilderBase, ITriggersProvider
             {
                 _document.WriteLineNoTabs();
                 _document.WriteLine($"private readonly {CommonTypeNames.Object} {LockFieldName} = new();");
-                _document.WriteLine($"private readonly {CommonTypeNames.Queue}<({TriggerEnumTypeName} Trigger, {CommonTypeNames.CancellationToken} Token, {CommonTypeNames.TaskCompletionSource}<{CommonTypeNames.Bool}> Completion, {CommonTypeNames.Long}? Generation)> {LockFieldName}_Queue = new();");
+                _document.WriteLine($"private readonly {CommonTypeNames.Queue}<({TriggerEnumTypeName} Trigger, {CommonTypeNames.CancellationToken} Token, {CommonTypeNames.TaskCompletionSource}<{CommonTypeNames.Bool}>? Completion, {CommonTypeNames.Long}? Generation)> {LockFieldName}_Queue = new();");
                 _document.WriteLine($"private {CommonTypeNames.Bool} {LockFieldName}_Processing;");
                 _document.WriteLine($"private {CommonTypeNames.Bool} {LockFieldName}_Initializing;");
                 _document.WriteLine($"private {CommonTypeNames.Long} {LockFieldName}_Generation;");
@@ -158,7 +158,7 @@ public class TriggersBuilder : BuilderBase, ITriggersProvider
                     {
                         _document.WriteLine($"/// <param name=\"{trigger.CancellationTokenParameterName}\">Token for cooperative cancellation.</param>");
                     }
-                    _document.WriteLine($"public {CommonTypeNames.Void} Post{trigger.Name}({postParameters})");
+                    _document.WriteLine($"{trigger.Accessibility} {CommonTypeNames.Void} Post{trigger.Name}({postParameters})");
                     _document.WriteLineBlockOpen();
                     _document.WriteLine($"_ = {InvokeTriggerMethodName}({TriggerEnumTypeName}.{trigger.Name}, {trigger.CancellationTokenParameterName ?? "default"}, post: true);");
                     _document.WriteLineBlockClose();

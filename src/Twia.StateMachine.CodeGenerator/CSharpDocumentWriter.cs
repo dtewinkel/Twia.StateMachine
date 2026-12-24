@@ -14,14 +14,14 @@ public class CSharpDocumentWriter(int capacity = 10000)
     public bool AsyncSnippets { get; init; }
 
     private string ToConditionText(TransitionDeclaration transition)
-        => AsyncSnippets && transition.ConditionKind == SnippetKind.Awaitable
-            ? $"await ({transition.Condition})"
+        => AsyncSnippets && transition.ConditionKind is SnippetKind.Awaitable or SnippetKind.NullConditionalAwaitable
+            ? SnippetAnalyzer.ToAwaitedCondition(transition.Condition!, transition.ConditionKind)
             : transition.Condition!;
 
     private string ToActionText(TransitionDeclaration transition)
-        => AsyncSnippets && transition.ActionKind == SnippetKind.Awaitable
-            ? SnippetAnalyzer.ToAwaited(transition.Action!)
-            : transition.Action!;
+        => AsyncSnippets && transition.ActionKind is SnippetKind.Awaitable or SnippetKind.NullConditionalAwaitable
+            ? SnippetAnalyzer.ToAwaitedAction(transition.Action!, transition.ActionKind)
+            : $"{transition.Action};";
 
     public void WriteLineBlockOpen()
     {
@@ -89,7 +89,7 @@ public class CSharpDocumentWriter(int capacity = 10000)
 
         if (hasAction)
         {
-            WriteMappedLine($"{ToActionText(transitionDeclaration)};", transitionDeclaration.ActionSource);
+            WriteMappedLine(ToActionText(transitionDeclaration), transitionDeclaration.ActionSource);
             WriteLineNoTabs();
         }
 
@@ -111,7 +111,7 @@ public class CSharpDocumentWriter(int capacity = 10000)
             WriteMappedLine($"if ({ToConditionText(transitionDeclaration)})", transitionDeclaration.ConditionSource);
             WriteLineBlockOpen();
         }
-        WriteMappedLine($"{ToActionText(transitionDeclaration)};", transitionDeclaration.ActionSource);
+        WriteMappedLine(ToActionText(transitionDeclaration), transitionDeclaration.ActionSource);
         if (hasCondition)
         {
             WriteLineBlockClose();

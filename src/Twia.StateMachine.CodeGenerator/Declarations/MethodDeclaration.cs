@@ -84,6 +84,20 @@ public sealed partial record MethodDeclaration : Declaration
         .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
         .SelectMany(modifier => modifier == "partial" ? new[] { "async", modifier } : new[] { modifier }));
 
+    /// <summary>
+    /// Only the accessibility part of the modifiers, e.g. 'public' or 'protected internal'. Private when not specified.
+    /// </summary>
+    public string Accessibility
+    {
+        get
+        {
+            var accessibility = string.Join(" ", Modifiers
+                .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
+                .Where(modifier => modifier is "public" or "protected" or "internal" or "private"));
+            return accessibility.Length > 0 ? accessibility : "private";
+        }
+    }
+
     public string ReturnType { get; }
 
     public bool IsPartial { get; }

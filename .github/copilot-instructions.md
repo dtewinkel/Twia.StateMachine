@@ -40,3 +40,4 @@ For a folder use `-PathPrefix 'Async'`; use `-All` only when all existing expect
 - Each generator test source under `TestFiles` starts with YAML front matter containing `Name` and `Output` (`Source` or `None`), with optional expected `Diagnostics`. A `Source` case has a sibling `.e.cs` expected-output file; the test harness writes the actual generated `.g.cs` to the build output. Keep snapshots in sync using the script above rather than manually changing generated version/time/ID placeholders.
 - Generated control-flow bodies use braces, including single-statement bodies. Generated output changes should preserve this convention and be reflected in the expected snapshots.
 - Snippets containing async code belong to `[AsyncStateMachine]` declarations. Diagnostics for snippets use `#line` mapping to the attribute argument's source line; retain that mapping when changing snippet emission.
+- Test methods use AwesomeAssertions for assertions. 

@@ -38,7 +38,8 @@ public class StatesManagementBuilder : BuilderBase
 
     public override bool AddFields()
     {
-        _document.WriteLine($"private {CommonTypeNames.Bool} {_isInitializedFieldName} = false;");
+        var volatileModifier = _classCommonBuilder.IsAsync ? "volatile " : "";
+        _document.WriteLine($"private {volatileModifier}{CommonTypeNames.Bool} {_isInitializedFieldName} = false;");
         return true;
     }
 
@@ -144,7 +145,7 @@ public class StatesManagementBuilder : BuilderBase
         _document.WriteLine($"{_statesBuilder.StateFieldName} = {stateParameterName};");
         if (_classCommonBuilder.IsAsync)
         {
-            _document.WriteLine($"{_triggersBuilder.LockFieldName}_Generation++;");
+            _document.WriteLine($"lock ({_triggersBuilder.LockFieldName}) {{ {_triggersBuilder.LockFieldName}_Generation++; }}");
             _document.WriteLine($"await {_triggersBuilder.DispatchTriggerMethodName}({_triggersBuilder.TriggerEnumTypeName}.{_triggersBuilder.EntryTriggerName}, {cancellationTokenName}).ConfigureAwait(false);");
         }
         else
@@ -223,7 +224,8 @@ public class StatesManagementBuilder : BuilderBase
                 {
                     throw new {{CommonTypeNames.InvalidOperationException}}("Cannot await a trigger from this machine's action or condition. Use the generated Post trigger method instead.");
                 }
-                var completion = new {{CommonTypeNames.TaskCompletionSource}}<{{CommonTypeNames.Bool}}>({{CommonTypeNames.TaskCreationOptions}}.RunContinuationsAsynchronously);
+                // Posted (fire-and-forget) triggers have no caller waiting, so no completion is allocated for them.
+                var completion = post ? null : new {{CommonTypeNames.TaskCompletionSource}}<{{CommonTypeNames.Bool}}>({{CommonTypeNames.TaskCreationOptions}}.RunContinuationsAsynchronously);
                 {{CommonTypeNames.Bool}} start;
                 lock ({{gate}})
                 {
@@ -252,14 +254,14 @@ public class StatesManagementBuilder : BuilderBase
                 {
                     _ = {{CommonTypeNames.Task}}.Run({{gate}}_DrainAsync);
                 }
-                return post ? {{CommonTypeNames.Task}}.CompletedTask : completion.Task;
+                return post ? {{CommonTypeNames.Task}}.CompletedTask : completion!.Task;
             }
 
             private async {{CommonTypeNames.Task}} {{gate}}_DrainAsync()
             {
                 while (true)
                 {
-                    ({{_triggersBuilder.TriggerEnumTypeName}} Trigger, {{CommonTypeNames.CancellationToken}} Token, {{CommonTypeNames.TaskCompletionSource}}<{{CommonTypeNames.Bool}}> Completion, {{CommonTypeNames.Long}}? Generation) request;
+                    ({{_triggersBuilder.TriggerEnumTypeName}} Trigger, {{CommonTypeNames.CancellationToken}} Token, {{CommonTypeNames.TaskCompletionSource}}<{{CommonTypeNames.Bool}}>? Completion, {{CommonTypeNames.Long}}? Generation) request;
                     lock ({{gate}})
                     {
                         if ({{gate}}_Queue.Count == 0)
@@ -275,12 +277,12 @@ public class StatesManagementBuilder : BuilderBase
                         {
                             lock ({{gate}}) { {{gate}}_Initializing = false; }
                         }
-                        request.Completion.TrySetCanceled(request.Token);
+                        request.Completion?.TrySetCanceled(request.Token);
                         continue;
                     }
                     if (request.Generation.HasValue && request.Generation.Value != {{gate}}_Generation)
                     {
-                        request.Completion.TrySetResult(true);
+                        request.Completion?.TrySetResult(true);
                         continue;
                     }
                     {{context}}.Value = true;
@@ -294,7 +296,7 @@ public class StatesManagementBuilder : BuilderBase
                         {
                             await {{_triggersBuilder.DispatchTriggerMethodName}}(request.Trigger, request.Token).ConfigureAwait(false);
                         }
-                        request.Completion.TrySetResult(true);
+                        request.Completion?.TrySetResult(true);
                     }
                     catch ({{CommonTypeNames.Exception}} error)
                     {
@@ -302,12 +304,12 @@ public class StatesManagementBuilder : BuilderBase
                         {{clearTimers}}
                         if (error is {{CommonTypeNames.OperationCanceledException}} && request.Token.IsCancellationRequested)
                         {
-                            request.Completion.TrySetCanceled(request.Token);
+                            request.Completion?.TrySetCanceled(request.Token);
                         }
                         else
                         {
-                            request.Completion.TrySetException(error);
-                            _ = request.Completion.Task.Exception;
+                            request.Completion?.TrySetException(error);
+                            _ = request.Completion?.Task.Exception;
                         }
                         lock ({{gate}})
                         {
@@ -315,8 +317,8 @@ public class StatesManagementBuilder : BuilderBase
                             while ({{gate}}_Queue.Count > 0)
                             {
                                 var pending = {{gate}}_Queue.Dequeue().Completion;
-                                pending.TrySetException(error);
-                                _ = pending.Task.Exception;
+                                pending?.TrySetException(error);
+                                _ = pending?.Task.Exception;
                             }
                             {{gate}}_Processing = false;
                         }

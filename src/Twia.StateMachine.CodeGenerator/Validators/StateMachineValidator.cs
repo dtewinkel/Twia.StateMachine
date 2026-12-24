@@ -32,6 +32,14 @@ public class StateMachineValidator : BaseValidator
                     }
                 }
 
+                foreach (var transition in declarationMethod.Transitions)
+                {
+                    if (transition.UnawaitedActionCalls is { } calls)
+                    {
+                        context.ReportDiagnostic(StateMachineGeneratorDiagnostics.AsyncCallIsNotAwaited(node, calls));
+                    }
+                }
+
                 continue;
             }
 

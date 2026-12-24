@@ -20,9 +20,9 @@ internal partial class UnitTestStateMachine
 
     private const UnitTestStateMachine.State __{{GeneratedId}}_StateUndefined = (UnitTestStateMachine.State)0;
 
-    private UnitTestStateMachine.State __{{GeneratedId}}_CurrentState = __{{GeneratedId}}_StateUndefined;
+    private volatile UnitTestStateMachine.State __{{GeneratedId}}_CurrentState = __{{GeneratedId}}_StateUndefined;
 
-    private bool __{{GeneratedId}}_IsInitialized = false;
+    private volatile bool __{{GeneratedId}}_IsInitialized = false;
 
     /// <summary>
     /// Readonly property to get the current state the state machine is in.

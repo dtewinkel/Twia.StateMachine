@@ -29,14 +29,14 @@ public partial class UnitTestStateMachine
 
     private const UnitTestStateMachine.State __{{GeneratedId}}_StateUndefined = (UnitTestStateMachine.State)0;
 
-    private UnitTestStateMachine.State __{{GeneratedId}}_CurrentState = __{{GeneratedId}}_StateUndefined;
+    private volatile UnitTestStateMachine.State __{{GeneratedId}}_CurrentState = __{{GeneratedId}}_StateUndefined;
 
-    private bool __{{GeneratedId}}_IsInitialized = false;
+    private volatile bool __{{GeneratedId}}_IsInitialized = false;
 
     private __{{GeneratedId}}_Trigger __{{GeneratedId}}_LastTrigger = __{{GeneratedId}}_Trigger.__{{GeneratedId}}_Undefined;
 
     private readonly object __{{GeneratedId}}_Lock = new();
-    private readonly global::System.Collections.Generic.Queue<(__{{GeneratedId}}_Trigger Trigger, global::System.Threading.CancellationToken Token, global::System.Threading.Tasks.TaskCompletionSource<bool> Completion, long? Generation)> __{{GeneratedId}}_Lock_Queue = new();
+    private readonly global::System.Collections.Generic.Queue<(__{{GeneratedId}}_Trigger Trigger, global::System.Threading.CancellationToken Token, global::System.Threading.Tasks.TaskCompletionSource<bool>? Completion, long? Generation)> __{{GeneratedId}}_Lock_Queue = new();
     private bool __{{GeneratedId}}_Lock_Processing;
     private bool __{{GeneratedId}}_Lock_Initializing;
     private long __{{GeneratedId}}_Lock_Generation;
@@ -110,7 +110,8 @@ public partial class UnitTestStateMachine
         {
             throw new global::System.InvalidOperationException("Cannot await a trigger from this machine's action or condition. Use the generated Post trigger method instead.");
         }
-        var completion = new global::System.Threading.Tasks.TaskCompletionSource<bool>(global::System.Threading.Tasks.TaskCreationOptions.RunContinuationsAsynchronously);
+        // Posted (fire-and-forget) triggers have no caller waiting, so no completion is allocated for them.
+        var completion = post ? null : new global::System.Threading.Tasks.TaskCompletionSource<bool>(global::System.Threading.Tasks.TaskCreationOptions.RunContinuationsAsynchronously);
         bool start;
         lock (__{{GeneratedId}}_Lock)
         {
@@ -139,14 +140,14 @@ public partial class UnitTestStateMachine
         {
             _ = global::System.Threading.Tasks.Task.Run(__{{GeneratedId}}_Lock_DrainAsync);
         }
-        return post ? global::System.Threading.Tasks.Task.CompletedTask : completion.Task;
+        return post ? global::System.Threading.Tasks.Task.CompletedTask : completion!.Task;
     }
 
     private async global::System.Threading.Tasks.Task __{{GeneratedId}}_Lock_DrainAsync()
     {
         while (true)
         {
-            (__{{GeneratedId}}_Trigger Trigger, global::System.Threading.CancellationToken Token, global::System.Threading.Tasks.TaskCompletionSource<bool> Completion, long? Generation) request;
+            (__{{GeneratedId}}_Trigger Trigger, global::System.Threading.CancellationToken Token, global::System.Threading.Tasks.TaskCompletionSource<bool>? Completion, long? Generation) request;
             lock (__{{GeneratedId}}_Lock)
             {
                 if (__{{GeneratedId}}_Lock_Queue.Count == 0)
@@ -162,12 +163,12 @@ public partial class UnitTestStateMachine
                 {
                     lock (__{{GeneratedId}}_Lock) { __{{GeneratedId}}_Lock_Initializing = false; }
                 }
-                request.Completion.TrySetCanceled(request.Token);
+                request.Completion?.TrySetCanceled(request.Token);
                 continue;
             }
             if (request.Generation.HasValue && request.Generation.Value != __{{GeneratedId}}_Lock_Generation)
             {
-                request.Completion.TrySetResult(true);
+                request.Completion?.TrySetResult(true);
                 continue;
             }
             __{{GeneratedId}}_LockHeld.Value = true;
@@ -181,7 +182,7 @@ public partial class UnitTestStateMachine
                 {
                     await __{{GeneratedId}}_DispatchTriggerAsync(request.Trigger, request.Token).ConfigureAwait(false);
                 }
-                request.Completion.TrySetResult(true);
+                request.Completion?.TrySetResult(true);
             }
             catch (global::System.Exception error)
             {
@@ -189,12 +190,12 @@ public partial class UnitTestStateMachine
 
                 if (error is global::System.OperationCanceledException && request.Token.IsCancellationRequested)
                 {
-                    request.Completion.TrySetCanceled(request.Token);
+                    request.Completion?.TrySetCanceled(request.Token);
                 }
                 else
                 {
-                    request.Completion.TrySetException(error);
-                    _ = request.Completion.Task.Exception;
+                    request.Completion?.TrySetException(error);
+                    _ = request.Completion?.Task.Exception;
                 }
                 lock (__{{GeneratedId}}_Lock)
                 {
@@ -202,8 +203,8 @@ public partial class UnitTestStateMachine
                     while (__{{GeneratedId}}_Lock_Queue.Count > 0)
                     {
                         var pending = __{{GeneratedId}}_Lock_Queue.Dequeue().Completion;
-                        pending.TrySetException(error);
-                        _ = pending.Task.Exception;
+                        pending?.TrySetException(error);
+                        _ = pending?.Task.Exception;
                     }
                     __{{GeneratedId}}_Lock_Processing = false;
                 }
@@ -232,7 +233,7 @@ public partial class UnitTestStateMachine
     private async global::System.Threading.Tasks.Task __{{GeneratedId}}_EnterStateAsync(UnitTestStateMachine.State state, string reason, global::System.Threading.CancellationToken cancellationToken)
     {
         __{{GeneratedId}}_CurrentState = state;
-        __{{GeneratedId}}_Lock_Generation++;
+        lock (__{{GeneratedId}}_Lock) { __{{GeneratedId}}_Lock_Generation++; }
         await __{{GeneratedId}}_DispatchTriggerAsync(__{{GeneratedId}}_Trigger.__{{GeneratedId}}_Entry, cancellationToken).ConfigureAwait(false);
     }
 

@@ -97,7 +97,9 @@ public class StatesBuilder : BuilderBase
 
     public override bool AddFields()
     {
-        _document.WriteLine($"private {StateFullTypeName} {StateFieldName} = {UndefinedStateName};");
+        // Async machines write the state on the drain worker and read it from any thread.
+        var volatileModifier = _classCommonBuilder.IsAsync ? "volatile " : "";
+        _document.WriteLine($"private {volatileModifier}{StateFullTypeName} {StateFieldName} = {UndefinedStateName};");
 
         return true;
     }
